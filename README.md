@@ -320,6 +320,9 @@ The **Force arrows** switch (View card) draws what each hand pushes the body for
 Setup, distance or swimmer-count changes reset the race; lane selection and
 identical setups don't. Leaving Race pauses it. Studio remains independent.
 
+Each swimmer also has a **Race rhythm** (even, gallop or waltz) in the lane editor, so the two lanes can swim different
+rhythms; Rhythm swing sets how strong it is.
+
 **How a race is swum.** Each swimmer dives and kicks underwater (a faster swimmer with a stronger kick carries it
 further, up to the rules' 14 m), surfaces when the streamline has slowed to their stroke speed, then swims at the
 estimated stroke speed. At each 25 m wall they spend about a second turning, then push off and kick to a breakout again.

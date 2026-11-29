@@ -8,13 +8,23 @@ from typing import Any
 
 from nicegui import ui
 
-from long_catch.controls import SLIDERS, SliderSpec, bounded_number, enable, icon_button, section_title, stroke_controls
+from long_catch.controls import (
+    RHYTHM_LABELS,
+    SLIDERS,
+    SliderSpec,
+    bounded_number,
+    enable,
+    icon_button,
+    section_title,
+    stroke_controls,
+)
 from long_catch.engine import RaceEngine
 from long_catch.model import (
     FAULTS,
     PRESETS,
     RACE_DISTANCES,
     RACE_PLAYBACK_SPEEDS,
+    RHYTHMS,
     SETTING_RANGES,
     Metrics,
     RaceConfig,
@@ -154,6 +164,13 @@ class RaceMode:
                     .props('outlined dense options-dense')
                     .classes('w-full q-mt-md')
                 )
+                ui.label('Race rhythm').classes('lc-form-title')
+                self.rhythm_toggle = ui.toggle(
+                    RHYTHM_LABELS, value='even', on_change=lambda e: self.rhythm_changed(e.value)
+                ).classes('lc-segmented')
+                self.rhythm_toggle.props('no-caps spread unelevated').tooltip(
+                    "The selected swimmer's stroke rhythm; Rhythm swing sets how strong it is"
+                )
                 with ui.row().classes('lc-race-copy'):
                     ui.button('Use studio setup', on_click=self.copy_studio).props('flat dense no-caps').tooltip(
                         'Replace the selected swimmer with the studio stroke and faults'
@@ -230,10 +247,15 @@ class RaceMode:
             self.swimmers[self.selected] = replace(self.swimmers[self.selected], faults=frozenset(values))
             self._render()
 
+    def rhythm_changed(self, value: Any) -> None:
+        if not self.applying and value in RHYTHMS:
+            self.swimmers[self.selected] = replace(self.swimmers[self.selected], rhythm=value)
+            self._render()
+
     def copy_studio(self) -> None:
         source = self.studio_view()
         self.swimmers[self.selected] = replace(
-            self.swimmers[self.selected], settings=source.settings, faults=source.faults
+            self.swimmers[self.selected], settings=source.settings, faults=source.faults, rhythm=source.rhythm
         )
         self._render()
 
@@ -248,6 +270,7 @@ class RaceMode:
             self.lane_toggle.value = self.selected
             self.preset.value = matching_preset(view.settings)
             self.fault_select.value = sorted(view.faults)
+            self.rhythm_toggle.value = view.rhythm
             for spec in SLIDERS:
                 value = getattr(view.settings, spec.key)
                 self.sliders[spec.key].value = value
