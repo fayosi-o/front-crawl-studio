@@ -59,6 +59,11 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
   position: absolute; bottom: 124px; left: 0; right: 0; text-align: center;
   pointer-events: none; font-size: 0.68rem; color: var(--lc-muted);
 }
+.lc-hint-touch { display: none; }
+@media (pointer: coarse) {
+  .lc-hint-mouse { display: none; }
+  .lc-hint-touch { display: block; }
+}
 .lc-glass {
   background: rgba(9, 25, 33, 0.82);
   border: 1px solid rgba(231, 240, 234, 0.1);
@@ -128,6 +133,9 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
   font-size: 0.66rem; color: var(--lc-muted); white-space: nowrap; overflow: hidden;
   border-right: 1px solid rgba(7, 19, 26, 0.7); transition: background 160ms ease, color 160ms ease;
 }
+/* A label hides whenever its segment is too narrow for it, at any screen width. */
+.lc-seg { container-type: inline-size; }
+@container (max-width: 44px) { .lc-seg > * { visibility: hidden; } }
 .lc-seg-narrow > * { visibility: hidden; }  /* too short for its label (an early exit's finish) */
 .lc-seg-0 { background: rgba(61, 190, 165, 0.10); }
 .lc-seg-1 { background: rgba(61, 190, 165, 0.18); }
@@ -410,12 +418,16 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
   }
   .lc-panel { flex: none; width: 100%; height: auto; border-left: 0; }
   .lc-hud-top { top: 10px; left: 10px; right: 10px; }
-  .lc-brand { padding: 8px 12px; }
-  .lc-title { font-size: 1.1rem; }
+  .lc-brand { display: none; }  /* the header already names the app; leave the water to the swimmer */
   .lc-arms, .lc-anchor-card { flex-basis: 220px; width: 220px; }
+  .lc-arms { padding: 3px; }
+  .lc-arm-phase { font-size: 0.82rem; }
+  /* Results come right after the sliders that change them; faults and view settings follow. */
+  .lc-root .lc-panel > .lc-coach, .lc-root .lc-panel > .lc-card:nth-child(5) { order: 1; }
+  .lc-root .lc-panel > .lc-card:nth-child(3), .lc-root .lc-panel > .lc-card:nth-child(6) { order: 2; }
   .lc-arm { flex: 1 1 0; width: auto; min-width: 0; padding: 3px 5px; }
   .lc-dock { bottom: 10px; width: calc(100% - 20px); padding: 8px 8px 4px; }
-  .lc-race-stage { flex: none; height: 900px; }
+  .lc-race-stage { flex: none; height: min(640px, 80vh); }
   .lc-race-lanes:not(.lc-race-solo) { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .lc-race-heading { padding: 12px; }
   .lc-race-board { padding: 12px; }

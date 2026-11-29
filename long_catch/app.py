@@ -415,6 +415,7 @@ class LongCatchPage:
         """Retain the studio intact; build the two race scenes only on first use."""
         racing = mode == 'race'
         self.studio.set_visibility(not racing)
+        self.studio.client.run_javascript('window.scrollTo(0, 0)')  # the other tab may have been scrolled down the page
         self.race_space.set_visibility(racing)
         self.scene.props(f'fps={1 if racing else 60}')
         if self.second_view is not None:
@@ -480,7 +481,9 @@ class LongCatchPage:
                                 ui.element('div').classes('lc-anchor-fill')
                             ui.label('').classes('lc-anchor-value')
                     ui.label('').classes('lc-anchor-verdict')
-            ui.label('Drag to orbit / scroll to zoom').classes('lc-camera-hint')
+            with ui.element('div').classes('lc-camera-hint'):
+                ui.label('Drag to orbit / scroll to zoom').classes('lc-hint-mouse')
+                ui.label('Drag to orbit / pinch to zoom').classes('lc-hint-touch')
             self._build_transport()
             self.dock_button = self._icon_button('expand_more', 'Hide / show controls (H)', self.toggle_dock)
             self.dock_button.classes('lc-glass lc-dock-toggle').props('aria-pressed=true')
