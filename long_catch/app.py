@@ -38,6 +38,7 @@ from long_catch.model import (
     preset_for,
     timeline_boundaries,
 )
+from long_catch.physics import SpeedCurve, speed_curve
 from long_catch.swimmer import SwimmerBuilder
 from long_catch.theme import PALETTE, stylesheet
 
@@ -298,6 +299,40 @@ def bounded_number(value: Any, low: float, high: float, step: float = 1) -> floa
     return low + step * round((min(high, max(low, number)) - low) / step)
 
 
+TRACE_W, TRACE_H = 300, 92
+TRACE_TOP = 1.6  # m/s at the top of the speed chart, unless a curve peaks higher
+
+
+def trace_svg(curve: SpeedCurve, reference: SpeedCurve | None = None) -> str:
+    """The speed-through-the-stroke chart: a filled curve, the average, stroke ticks and a pinned reference."""
+    top = max(TRACE_TOP, 1.1 * curve.high, 1.1 * reference.high if reference else 0.0)
+
+    def path(c: SpeedCurve) -> str:
+        pts = [*zip(c.x, c.v, strict=True), (float(c.strokes), c.v[0])]
+        return ' '.join(f'{x / c.strokes * TRACE_W:.1f},{TRACE_H - v / top * TRACE_H:.1f}' for x, v in pts)
+
+    def y(speed: float) -> float:
+        return TRACE_H - speed / top * TRACE_H
+
+    grid = ''.join(
+        f'<line x1="0" x2="{TRACE_W}" y1="{y(g):.1f}" y2="{y(g):.1f}" class="g"/>'
+        f'<text x="2" y="{y(g) - 2:.1f}">{g:g} m/s</text>'
+        for g in (0.5, 1.0, 1.5)
+        if g < top
+    )
+    tick_x = [i * TRACE_W / curve.strokes for i in range(1, curve.strokes)]
+    ticks = ''.join(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{TRACE_H}" class="t"/>' for x in tick_x)
+    mean_y = y(curve.mean)
+    ref = f'<polyline points="{path(reference)}" class="ref"/>' if reference else ''
+    return (
+        f'<svg viewBox="0 0 {TRACE_W} {TRACE_H}" role="img" aria-label="Body speed through the stroke">'
+        f'{grid}{ticks}<polygon points="0,{TRACE_H} {path(curve)} {TRACE_W},{TRACE_H}" class="fill"/>'
+        f'<polyline points="{path(curve)}" class="line"/>{ref}'
+        f'<line x1="0" x2="{TRACE_W}" y1="{mean_y:.1f}" y2="{mean_y:.1f}" class="mean"/>'
+        f'<line x1="0" x2="0" y1="0" y2="{TRACE_H}" class="lc-trace-marker"/></svg>'
+    )
+
+
 def section_title(text: str) -> ui.label:
     """Small uppercase heading used at the top of each panel card."""
     return ui.label(text).classes('lc-section-title')
@@ -369,6 +404,8 @@ class LongCatchPage:
         self.fault_buttons: dict[str, ui.button] = {}
         self._fault_layout: frozenset[str] | None = None
         self.pace: dict[str, ui.label] = {}
+        self.trace_ref: SpeedCurve | None = None
+        self._trace_key: tuple | None = None
         self._advice_layout: tuple[tuple[Advice, ...], StrokeSettings] | None = None
         self.segments: list[ui.element] = []
         self._applying_preset = False
@@ -695,6 +732,13 @@ class LongCatchPage:
                     with ui.element('div').classes('lc-pace-item').props(f'title="{hint}"'):
                         self.pace[key] = ui.label().classes('lc-pace-value')
                         ui.label(caption).classes('lc-stat-caption')
+            with ui.element('div').classes('lc-trace-card'):
+                with ui.row().classes('lc-card-head'):
+                    ui.label('Speed through the stroke').classes('lc-form-title')
+                    self.trace_pin = ui.button('Pin', on_click=self.pin_trace, color=None)
+                    self.trace_pin.props('flat dense no-caps').classes('lc-clear').tooltip('Pin this curve to compare')
+                self.trace = ui.html('', sanitize=False).classes('lc-trace')
+                self.trace_text = ui.label().classes('lc-trace-text')
             self.advice_list = ui.element('div').classes('lc-advice').props('aria-live=polite')
 
     def _build_drills(self) -> None:
@@ -799,12 +843,36 @@ class LongCatchPage:
         self._render_view()
         self.engine.set(self.view.render_params(metrics))
 
+    def _curve(self) -> SpeedCurve:
+        v = self.view
+        return speed_curve(v.settings, v.faults, v.rhythm_times(), v.surge())
+
+    def pin_trace(self) -> None:
+        """Keep the current curve as a dotted reference, or drop the one already pinned."""
+        self.trace_ref = None if self.trace_ref else self._curve()
+        self._render_trace()
+
+    def _render_trace(self) -> None:
+        """Redraw the speed chart and its caption when the curve or the pinned reference changed."""
+        curve = self._curve()
+        key = (curve, self.trace_ref)
+        if key == self._trace_key:
+            return
+        self._trace_key = key
+        self.trace.content = trace_svg(curve, self.trace_ref)
+        self.trace_pin.text = 'Clear pin' if self.trace_ref else 'Pin'
+        text = f'Peak {curve.high:.2f} m/s, low {curve.low:.2f}, average {curve.mean:.2f}.'
+        if self.trace_ref:
+            text += f' Pinned: peak {self.trace_ref.high:.2f}, low {self.trace_ref.low:.2f}.'
+        self.trace_text.text = text
+
     def _render_coach(self, metrics: Metrics) -> None:
         """Pace summary, then the ranked suggestions (rebuilt only when they change)."""
         self.pace['pace'].text = format_duration(metrics.seconds_per_100)
         self.pace['swolf'].text = f'{metrics.swolf:.0f}'
         self.pace['speed'].text = f'{metrics.speed:.2f} m/s'
         self.pace['effort'].text = f'{metrics.effort:.0%}'
+        self._render_trace()
         tips = advice(self.view)
         layout = (tips, self.view.settings)
         if layout == self._advice_layout:

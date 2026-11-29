@@ -14,6 +14,12 @@ These instructions are platform-neutral. Windows notes are at the end;
 - `long_catch/model.py` is pure and UI-free: settings, phases, timing, faults,
   and estimates. All maths that can be unit tested lives here.
 - `long_catch/app.py` owns per-client state (`ViewState`) and the NiceGUI page.
+- `long_catch/physics.py` is the speed core: `speed_curve` steps the body through one group of strokes (each hand's
+  drive is a pulse of thrust, quadratic drag coasts between them, a waltz surge reshapes the pulse) and solves the
+  thrust so the time-weighted average equals `estimate_metrics`' speed. `render_params` sends it as `speedCurve`; in the
+  Full and Fist drills `moveThroughWater` plays it back as the body's speed (other drills keep the hand-force response),
+  and the studio draws it as the speed chart under Fix first. Change the numbers in the model, never in the engine.
+  `tests/browser_speed.js` checks the engine's average speed against the estimate for every rhythm.
 - `long_catch/static/engine.js` owns the live cycle phase and every per-frame
   pose. Python sends settings via `BrowserEngine` (`engine.py`); the browser
   never sends state back. Keyboard shortcuts click the matching buttons so

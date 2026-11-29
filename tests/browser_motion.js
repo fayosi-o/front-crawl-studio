@@ -60,7 +60,9 @@ async page => {
       const buoy = scene.objects.get(ids.buoys[0]).mesh;
       engine.reset();
       const origin = body.position.clone();
-      const params = {...defaults, playing: false, trail: 'off', pressure: false};
+      // Hand-edited patches test the engine's own hand-force response (the path the other drills use); a patch that
+      // sends a preset's full parameters brings that preset's speed curve with it. browser_speed.js covers the curve.
+      const params = {...defaults, speedCurve: null, playing: false, trail: 'off', pressure: false};
       const pose = () => [...body.position.toArray(), ...body.quaternion.toArray(), buoy.position.x];
       function run(patch = {}, fps = 60, seconds = 9) {
         engine.set({...params, ...patch});

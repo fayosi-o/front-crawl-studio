@@ -1554,6 +1554,12 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
 
   // Lightweight visual reactions, not a calibrated fluid solver. Sample the prescribed stroke in
   // a neutral body frame so yesterday's reaction never becomes today's limb impulse.
+  // Speed from the model's curve (evenly spaced samples over a group of n strokes) at stroke position pos.
+  function curveAt(curve, pos, n) {
+    const k = curve.length, x = (((pos % n) + n) % n) / n * k, i = Math.floor(x), f = x - i;
+    return curve[i % k] * (1 - f) + curve[(i + 1) % k] * f;
+  }
+
   function moveThroughWater(m, P, dt, slipness, breath, oldX, resetMotion) {
     const body = m.chest.parent;
     if (!m.motion || resetMotion) {
@@ -1621,12 +1627,18 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const imb = Math.max(head.hi, 0.6 * head.lo, Math.max(0, (P.arch ?? 0) - 8) / 22, legSink(P, S.faults) * 0.7);
     const rock = imb * Math.sin(4 * Math.PI * clockNow()), fishtail = imb * Math.sin(2 * Math.PI * clockNow());
     const steps = Math.ceil(dt * 120), h = steps ? dt / steps : 0;
+    // The full stroke follows the model's speed curve; other drills keep the hand-force response.
+    const curved = (P.drill === 'off' || P.drill === 'fist') && P.speedCurve?.length > 1;
+    const curveSpeed = curved ? curveAt(P.speedCurve, 2 * (S.rtotal ?? S.cycles + S.phase), (P.rhythm || [1]).length || 1) : 0;
     for (let i = 0; i < steps; i++) {
       s.load += (Math.max(0, forward) - s.load) * (1 - Math.exp(-h * P.rate / 240));
-      const drag = 0.6 * Math.max(0.015, s.load) * dragShape / Math.max(0.04, P.speed ** 2);
-      const kickThrust = 0.16 * Math.max(0.015, s.load) * Math.tanh(kickDrive / 0.12);
-      s.speed = clamp(s.speed + (0.6 * (forward + kickThrust) - drag * s.speed ** 2) * h,
-        0.15 * P.speed, 1.7 * P.speed);
+      if (curved) s.speed = curveSpeed;  // the model's speed through the stroke (physics.speed_curve)
+      else {
+        const drag = 0.6 * Math.max(0.015, s.load) * dragShape / Math.max(0.04, P.speed ** 2);
+        const kickThrust = 0.16 * Math.max(0.015, s.load) * Math.tanh(kickDrive / 0.12);
+        s.speed = clamp(s.speed + (0.6 * (forward + kickThrust) - drag * s.speed ** 2) * h,
+          0.15 * P.speed, 1.7 * P.speed);
+      }
       s.surge += (s.speed - P.speed - 1.3 * s.surge) * h;
       s.turn += (2.4 * (torque + 0.12 * fishtail) - 5 * s.turn) * h;
       s.yaw += s.turn * h;
@@ -2015,7 +2027,20 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     m.buoys.forEach((b, i) => {
       b.position.x = wrap((m.basePos[i] - S.offset + 4.5) / span) * span - 4.5;
     });
-    if (!externalClock) updateHud(right, left, slipness);
+    if (!externalClock) { updateHud(right, left, slipness); showTrace(P); }
+  }
+
+  // The speed chart's marker: where the swimmer is in the repeating group of strokes (hidden in drills
+  // that break the alternating stroke, since the chart is for the full stroke).
+  function showTrace(P) {
+    const marker = document.querySelector(root)?.querySelector('.lc-trace-marker');
+    if (!marker) return;
+    const shown = P.drill === 'off' || P.drill === 'fist', n = (P.rhythm || [1]).length || 1;
+    marker.style.visibility = shown ? 'visible' : 'hidden';
+    const strokes = 2 * (S.rtotal ?? S.cycles + S.phase);
+    const x = (((strokes % n) + n) % n) / n * 300;
+    marker.setAttribute('x1', x.toFixed(1));
+    marker.setAttribute('x2', x.toFixed(1));
   }
 
   // Scrubbing the timeline seeks the right-arm phase directly.
@@ -2097,6 +2122,9 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
         if (!externalClock) { bindTimeline(); bindKeys(); }
       }
     },
+    // The swimmer's current speed in m/s and position in the repeating stroke group (read-only, for the checks).
+    bodySpeed() { return S.m?.motion?.speed ?? S.params?.speed ?? 0; },
+    strokeAt() { return 2 * (S.rtotal ?? S.cycles + S.phase); },
     set(params) {
       if (!params.playing) S.seekPausePending = false;
       if (!params.playing && params.speed !== S.params?.speed) S.ride = null;

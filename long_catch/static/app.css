@@ -440,3 +440,17 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
 @media (max-width: 400px) {
   .lc-transport .lc-cycle { display: none; }
 }
+
+/* Speed through the stroke: the model's curve, with the engine's marker sweeping across it. */
+.lc-trace-card { margin-top: 10px; }
+.lc-trace { width: 100%; }
+.lc-trace svg { display: block; width: 100%; height: auto; background: rgba(231, 240, 234, 0.04); border-radius: 8px; }
+.lc-trace .g { stroke: rgba(231, 240, 234, 0.10); stroke-width: 0.5; }
+.lc-trace .t { stroke: rgba(231, 240, 234, 0.18); stroke-width: 0.5; stroke-dasharray: 2 3; }
+.lc-trace text { fill: var(--lc-muted); font-size: 7px; }
+.lc-trace .fill { fill: rgba(61, 190, 165, 0.16); }
+.lc-trace .line { fill: none; stroke: var(--lc-hold); stroke-width: 1.6; stroke-linejoin: round; }
+.lc-trace .ref { fill: none; stroke: var(--lc-patch); stroke-width: 1.2; stroke-dasharray: 1.5 2.5; }
+.lc-trace .mean { stroke: rgba(231, 240, 234, 0.45); stroke-width: 0.6; stroke-dasharray: 4 3; }
+.lc-trace .lc-trace-marker { stroke: #fff; stroke-width: 1.2; }
+.lc-trace-text { font-size: 0.7rem; color: var(--lc-muted); margin-top: 6px; line-height: 1.4; }

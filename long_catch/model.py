@@ -1069,10 +1069,13 @@ class ViewState:
         self, metrics: Metrics | None = None
     ) -> dict[str, int | float | str | bool | list[str] | list[float] | list[dict[str, float]]]:
         """Parameters for the browser animation loop (fractions, not percentages)."""
+        from long_catch.physics import speed_curve  # physics builds on this module, so import it here
+
         s = self.settings
         m = metrics if metrics is not None else self.metrics()
         length = path_length(s.rate)
         catch, slip = self.effective_hold()
+        curve = speed_curve(s, self.faults, self.rhythm_times(), self.surge())
         drive = drive_seconds(length, 'earlyexit' in self.faults, 'rushing' in self.faults)
         speed = m.distance_per_stroke * s.rate / 60.0
         ride_height, hip_drop = waterline_pose(speed)
@@ -1120,6 +1123,8 @@ class ViewState:
             'anchorKeep': self.anchor_keep,
             'catchFocus': self.catch_focus,
             'speed': speed,  # metres per second, averaged over the cycle
+            # Body speed through one group of strokes (physics.speed_curve), played back in the full stroke.
+            'speedCurve': [round(v, 4) for v in curve.v],
             'momentum': m.momentum,
             # Share of each stroke spent coasting; the engine shapes the speed surge from it.
             'glide': glide_seconds(s.rate, s.glide, drive) * s.rate / 60.0,

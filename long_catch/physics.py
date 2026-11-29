@@ -1,0 +1,137 @@
+"""Speed through the stroke: a small time-stepped simulation of the body, driven by the model's own numbers.
+
+``estimate_metrics`` gives each setup's average speed in closed form. This module spends that average on
+the clock: every hand's drive is a pulse of thrust, the body coasts against quadratic drag in between, and
+the pulse height is solved so the simulated average equals the estimate. The result is the speed curve the
+studio draws under the stroke, so a long glide, a hurried catch or a waltz surge shows up as a dip or a peak
+instead of only as a number. Pure Python, UI-free.
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+from dataclasses import dataclass
+
+from long_catch.model import (
+    GLIDE_DECAY_S,
+    PULL_START,
+    StrokeSettings,
+    body_drag,
+    clamp,
+    drive_seconds,
+    estimate_metrics,
+    path_length,
+)
+
+STEP_S = 1 / 80  # integration step
+SAMPLES = 24  # points drawn per stroke
+PULSE_SKEW = (1.8, 1.6)  # Beta shape of one hand's thrust: it builds through the pull and peaks in the push
+
+
+@dataclass(frozen=True, slots=True)
+class SpeedCurve:
+    """Speed over one repeating group of strokes."""
+
+    x: tuple[float, ...]  # position in the group, in strokes (0 to the group size)
+    v: tuple[float, ...]  # metres per second
+    strokes: int  # strokes in the group
+    seconds: tuple[float, ...]  # how long each sample's stretch of the group lasts
+
+    @property
+    def mean(self) -> float:
+        """Time-weighted average speed, which is the estimate's speed."""
+        return sum(v * t for v, t in zip(self.v, self.seconds, strict=True)) / sum(self.seconds)
+
+    @property
+    def low(self) -> float:
+        return min(self.v)
+
+    @property
+    def high(self) -> float:
+        return max(self.v)
+
+    @property
+    def swing(self) -> float:
+        """Peak minus trough as a share of the mean: how much the body speeds up and slows down."""
+        return (self.high - self.low) / self.mean
+
+
+def _pulse(x: float) -> float:
+    """One hand's thrust at share ``x`` of its drive (0 to 1), peaking at 1 near the push."""
+    if not 0.0 < x < 1.0:
+        return 0.0
+    a, b = PULSE_SKEW
+    peak = ((a - 1) / (a + b - 2)) ** (a - 1) * ((b - 1) / (a + b - 2)) ** (b - 1)
+    return x ** (a - 1) * (1.0 - x) ** (b - 1) / peak
+
+
+def surge_rate(share: float, late: float, at: float) -> float:
+    """How much faster the hand moves at ``share`` of the stroke: the waltz's speed-up, mean 1 (see the engine)."""
+    return 1.0 + late * math.sin(2.0 * math.pi * (share - (at - 0.25)))
+
+
+@functools.cache
+def speed_curve(
+    settings: StrokeSettings,
+    faults: frozenset[str] = frozenset(),
+    rhythm: tuple[float, ...] = (1.0,),
+    surge: tuple[float, float] = (0.0, 0.8),
+) -> SpeedCurve:
+    """The body's speed through one group of strokes, with the same average as ``estimate_metrics``."""
+    target = estimate_metrics(settings, faults, rhythm, surge).speed
+    late, at = surge
+    stroke_s = 60.0 / settings.rate
+    durations = [stroke_s * d for d in rhythm]
+    starts = [sum(durations[:i]) for i in range(len(durations))]
+    period = sum(durations)
+    early, rushed = 'earlyexit' in faults, 'rushing' in faults
+    drives = [
+        min(drive_seconds(path_length(settings.rate / d), early, rushed), 1.6 * dur)
+        for d, dur in zip(rhythm, durations, strict=True)
+    ]
+    # Coasting against quadratic drag: the stroke model's glide decay, scaled for the body's own drag.
+    drag = body_drag(settings, faults, target)
+    k = 1.0 / (GLIDE_DECAY_S * (1.0 - clamp(drag, 0.0, 0.9)) ** 2 * target)
+    steps = max(8, math.ceil(period / STEP_S))
+    h = period / steps
+
+    def thrust(t: float) -> float:
+        total = 0.0
+        for start, dur, drive in zip(starts, durations, drives, strict=True):
+            # The hand starts its pull PULL_START of the way through its own two-stroke cycle.
+            offset = PULL_START * 2.0 * dur
+            for lap in (-1.0, 0.0):
+                x = (t - start - offset + lap * period) / drive
+                if 0.0 < x < 1.0:
+                    share = (t - start + lap * period) / dur
+                    total += _pulse(x) * (surge_rate(share, late, at) if late > 0.0 else 1.0)
+        return total
+
+    forces = [thrust((i + 0.5) * h) for i in range(steps)]
+
+    def run(scale: float) -> list[float]:
+        v, trace = target, []
+        for _ in range(3):  # settle into the repeating pattern, keep the last pass
+            trace = []
+            for f in forces:
+                v = max(0.05, v + (scale * f - k * v * v) * h)
+                trace.append(v)
+        return trace
+
+    low, high = 0.0, 40.0 * k * target * target * period / max(sum(drives), 1e-9)
+    for _ in range(40):
+        mid = (low + high) / 2.0
+        if sum(run(mid)) / steps < target:
+            low = mid
+        else:
+            high = mid
+    trace = run((low + high) / 2.0)
+    xs, vs, ts = [], [], []
+    for i, (start, dur) in enumerate(zip(starts, durations, strict=True)):
+        for j in range(SAMPLES):
+            index = min(steps - 1, int((start + dur * j / SAMPLES) / h))
+            xs.append(i + j / SAMPLES)
+            vs.append(trace[index])
+            ts.append(dur / SAMPLES)
+    return SpeedCurve(tuple(xs), tuple(vs), len(durations), tuple(ts))

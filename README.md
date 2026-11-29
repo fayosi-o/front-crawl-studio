@@ -291,6 +291,13 @@ efficient. The four presets run from most to least efficient by SWOLF.
 Waiting arms read **Holding** in the arm panel. Drills apply to Stroke studio
 only; races always swim the full stroke.
 
+### Speed through the stroke
+
+Under **Fix first**, a chart shows the body's speed through one stroke group (two strokes for the gallop): it peaks as a
+push finishes and dips in the coast, deeper at slow rates, with a draggy body or with a long glide. The white line is
+where the swimmer is now; **Pin** keeps the current curve as a dotted reference so you can change a setting and see how
+the speed through the stroke moves. The average equals the Speed tile, and the swimmer's body follows this curve.
+
 ### Race
 
 1. Choose **25 m**, **50 m** or **100 m**, then **Solo** or **Two swimmers**.
