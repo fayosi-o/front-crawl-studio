@@ -436,3 +436,7 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
   .lc-race-time { width: 60px; }
   .lc-race-transport .lc-spacer { display: none; }
 }
+/* Very narrow phones: drop the percent readout (the timeline marker shows it) so every dock button fits. */
+@media (max-width: 400px) {
+  .lc-transport .lc-cycle { display: none; }
+}
