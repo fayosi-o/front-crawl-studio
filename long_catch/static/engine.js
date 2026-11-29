@@ -1213,6 +1213,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   }
 
   // Measure each limb, react to the water, and advance ripples and particles; frozen while paused.
+  const bowScratch = [];  // THREE is not loaded when this file runs, so the vector is made on first use
   function updateSplash(m, P, dt, slipness) {
     if (!m.pool) return;
     const fx = setupSplash(m), flow = S.flow ?? P.speed;
@@ -1237,6 +1238,14 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
         l.known = true;
       }
       fx.footX = feetX / feet;
+      // Bow wave: the head pushes water ahead and aside, a pair of rings every so often that grows with speed.
+      fx.bow = (fx.bow || 0) + dt;
+      if (fx.bow > 0.11 && flow > 0.4) {
+        fx.bow = 0;
+        if (!bowScratch.length) bowScratch.push(new THREE.Vector3());
+        const head = m.head.getWorldPosition(bowScratch[0]), strength = 0.0015 + 0.004 * clamp((flow - 0.4) / 1.2, 0, 1) ** 2;
+        for (const side of [-1, 1]) ripple(fx, head.x + 0.2, head.y + side * 0.16, strength);
+      }
       fx.wash += (clamp(fx.washTarget / 2, 0, 1.5) - fx.wash) * Math.min(1, 3 * dt);
       if (P.pressure || P.flow) updatePressure(fx, m, P, dt, slipness, flow, !!P.pressure);
       if (P.flow) updateFlow(fx, m, P, dt, flow);
