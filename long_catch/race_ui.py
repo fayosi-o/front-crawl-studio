@@ -75,9 +75,11 @@ class RaceMode:
                         if i == 1:
                             self.second_lane = lane
                         with ui.element('div').classes('lc-race-lane-title'):
-                            ui.label(f'Swimmer {key.upper()}').classes(f'lc-lane-tag lc-lane-{key}')
+                            ui.label(key.upper()).classes(f'lc-lane-tag lc-lane-{key}').props(
+                                f'aria-label="Swimmer {key.upper()}"'
+                            )
                             self.names.append(ui.label().classes('lc-race-setup-name'))
-                            self.estimates.append(ui.label().classes('lc-subtitle'))
+                            self.estimates.append(ui.label().classes('lc-race-est'))
                         scene = ui.scene(
                             width=600,
                             height=550,
@@ -98,6 +100,7 @@ class RaceMode:
 
     def _build_board(self) -> None:
         with ui.element('div').classes('lc-race-board'):
+            ui.label().classes('lc-race-summary').props('aria-live=polite')
             for i, key in enumerate(('a', 'b')):
                 with ui.element('div').classes('lc-race-result') as row:
                     if i == 1:
@@ -108,10 +111,11 @@ class RaceMode:
                         .classes(f'lc-race-track lc-race-track-{key}')
                         .props(f'role=progressbar aria-label="Swimmer {key.upper()} distance" aria-valuemin=0')
                     ):
-                        ui.element('div').classes(f'lc-race-fill lc-race-fill-{key}')
+                        pass  # race.js draws the pool lane (ticks, turn marks, swimmer dot) into this element
                     ui.label().classes(f'lc-race-metres lc-race-metres-{key}')
                     ui.label().classes(f'lc-race-time lc-race-time-{key}')
                     ui.label().classes(f'lc-race-place lc-race-place-{key}')
+            ui.element('div').classes('lc-race-axis')
             with ui.row().classes('lc-race-transport'):
                 with (
                     ui.button(on_click=lambda: self.engine.call('toggle'))
@@ -129,8 +133,8 @@ class RaceMode:
                     on_change=lambda e: self.set_speed(e.value),
                 ).props('no-caps').tooltip('Race playback speed; finish times stay in simulated seconds')
                 icon_button('center_focus_strong', 'Reset race cameras', lambda: self.engine.call('resetCamera'))
-            ui.label().classes('lc-race-summary').props('aria-live=polite')
-            ui.label().classes('lc-race-splits')
+            ui.element('div').classes('lc-race-finish').props('hidden')
+            ui.element('div').classes('lc-race-splits')
 
     def _build_panel(self) -> None:
         with ui.element('div').classes('lc-panel'):
@@ -290,10 +294,9 @@ class RaceMode:
             metrics = view.metrics()
             finish = finishes[i]
             speed = 25 / metrics.seconds_per_25
-            self.estimates[
-                i
-            ].text = (
-                f'{speed:.2f} m/s / {metrics.distance_per_stroke:.2f} m per stroke / Est. {format_duration(finish)}'
+            self.estimates[i].text = format_duration(finish)
+            self.estimates[i].props(
+                f'title="{speed:.2f} m/s, {metrics.distance_per_stroke:.2f} m per stroke, estimated finish"'
             )
         self._render_editor()
         config = self.config()

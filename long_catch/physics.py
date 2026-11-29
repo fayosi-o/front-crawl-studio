@@ -161,6 +161,10 @@ class RaceProfile:
     pace: tuple[float, ...]  # share of the stroke speed kept, after fatigue
     finish: float
     splits: tuple[float, ...]  # time at each pool length, ending with the finish
+    start_s: float = 0.0  # seconds lost off the dive against steady swimming at the estimate speed
+    turns_s: float = 0.0  # the same for every wall: rotation, push-off and underwater kick
+    fatigue_s: float = 0.0  # the rest of the gap, so the three sum to finish - distance / speed
+    length_pace: tuple[float, ...] = ()  # average m/s over each pool length, wall time included
 
     def distance_at(self, seconds: float) -> float:
         i = min(len(self.metres) - 1, max(0.0, seconds / PROFILE_STEP))
@@ -197,8 +201,11 @@ def race_profile(
     t = d = 0.0
     mode, v0, since, start, wait, next_wall = 'under', DIVE_SPEED * scale, 0.0, 0.0, 0.0, float(POOL_M)
     step = 0
+    start_s = turns_s = 0.0
+    dived = False
     while d < distance and t < 1200.0:
         v = 0.0
+        d0 = d
         if mode == 'under':
             v = v0 / (1.0 + since / tau)
             since += h
@@ -212,9 +219,15 @@ def race_profile(
             v = speed * (1.0 - fatigue * min(1.0, d / 100.0))
         d += v * h
         t += h
+        if mode in ('under', 'turn'):
+            lost = h - (d - d0) / speed
+            if dived:
+                turns_s += lost
+            else:
+                start_s += lost
         if mode == 'swim' and d >= next_wall - 1e-9 and d < distance:
             splits.append(t)
-            d, mode, wait = next_wall, 'turn', TURN_S
+            d, mode, wait, dived = next_wall, 'turn', TURN_S, True
             next_wall += POOL_M
         step += 1
         if step % 4 == 0:
@@ -224,4 +237,11 @@ def race_profile(
     finish = t
     splits.append(finish)
     metres[-1] = float(distance)  # the last sample is the wall, not a tenth of a metre short
-    return RaceProfile(tuple(metres), tuple(stream), tuple(pace), finish, tuple(splits))
+    edges = [min(float(distance), k * float(POOL_M)) for k in range(len(splits) + 1)]
+    length_pace = tuple(
+        (edges[i + 1] - edges[i]) / (splits[i] - (splits[i - 1] if i else 0.0)) for i in range(len(splits))
+    )
+    fatigue_s = finish - distance / speed - start_s - turns_s
+    return RaceProfile(
+        tuple(metres), tuple(stream), tuple(pace), finish, tuple(splits), start_s, turns_s, fatigue_s, length_pace
+    )

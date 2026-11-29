@@ -78,9 +78,10 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
   pointer-events: none;
 }
 .lc-brand { padding: 12px 16px; }
-.lc-views.lc-split ~ .lc-hud-top .lc-brand { padding: 8px 12px; }
-.lc-views.lc-split ~ .lc-hud-top .lc-brand .lc-subtitle,
-.lc-views.lc-split ~ .lc-hud-top .lc-brand .lc-legend { display: none; }
+.lc-views.lc-split ~ .lc-hud-top .lc-brand { display: none; }  /* the panes are labelled instead; no empty pill */
+/* Split view: keep the arm card inside the left (or top) pane. */
+.lc-views.lc-split ~ .lc-hud-top { right: calc(50% + 14px); }
+.lc-views.lc-split ~ .lc-hud-top .lc-arms { max-width: 100%; }
 .lc-title { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.035em; }
 .lc-subtitle { font-size: 0.75rem; color: var(--lc-muted); margin-top: 2px; }
 .lc-legend { gap: 12px; margin-top: 6px; font-size: 0.7rem; color: var(--lc-muted); }
@@ -338,24 +339,39 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
 .lc-race-solo { grid-template-columns: 1fr; }
 .lc-race-lane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .lc-race-lane-title {
-  position: absolute; z-index: 1; top: 10px; left: 12px; right: 12px; pointer-events: none;
-  padding: 10px 12px; border-radius: 12px; background: rgba(9, 25, 33, 0.85);
-  border: 1px solid rgba(231, 240, 234, 0.08);
+  position: absolute; z-index: 1; top: 8px; left: 10px; max-width: calc(100% - 20px); pointer-events: none;
+  display: flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(9, 25, 33, 0.85); border: 1px solid rgba(231, 240, 234, 0.08); white-space: nowrap;
 }
+.lc-race-lane-title > * + *::before { content: '\00b7'; margin-right: 6px; color: var(--lc-muted); }
+.lc-race-est { font-size: 0.78rem; font-variant-numeric: tabular-nums; color: var(--lc-muted); }
 .lc-lane-tag { font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
 .lc-lane-a { color: var(--lc-hold); }
 .lc-lane-b { color: var(--lc-patch); }
-.lc-race-setup-name { font-size: 1rem; font-weight: 600; margin-top: 2px; }
+.lc-race-setup-name { font-size: 0.82rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .lc-race-board { flex: none; padding: 14px 20px 12px; background: var(--lc-panel); }
-.lc-race-result { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.lc-race-result { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .lc-race-result > .lc-lane-tag { width: 18px; }
-.lc-race-track {
-  flex: 1; height: 16px; border-radius: 8px; overflow: hidden;
-  background: repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), #37515a 25%), #162f39;
-}
-.lc-race-fill { height: 100%; width: 0; border-radius: 8px; min-width: 3px; }
-.lc-race-fill-a { background: var(--lc-hold); }
-.lc-race-fill-b { background: var(--lc-patch); }
+.lc-race-track { flex: 1; min-width: 0; height: 26px; margin: 0 6px; }
+.lc-pool { display: block; overflow: visible; }
+.lc-pool-water { fill: #162f39; }
+.lc-pool-tick { stroke: rgba(231, 240, 234, 0.22); stroke-width: 1; }
+.lc-pool-wall { stroke: #7fa0aa; stroke-width: 2; }
+.lc-pool-dot-a { fill: var(--lc-hold); stroke: #06201b; stroke-width: 1.5; }
+.lc-pool-dot-b { fill: var(--lc-patch); stroke: #06201b; stroke-width: 1.5; }
+.lc-race-axis { margin: -6px 0 6px 28px; padding-right: 0; }
+.lc-race-axis svg { display: block; overflow: visible; margin: 0 6px; width: calc(100% - 12px); }
+.lc-race-axis text { fill: var(--lc-muted); font-size: 9px; font-variant-numeric: tabular-nums; }
+.lc-race-finish { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(61, 190, 165, 0.12); border: 1px solid rgba(61, 190, 165, 0.35); }
+.lc-race-finish[hidden] { display: none; }
+.lc-finish-title { font-weight: 700; font-size: 0.9rem; margin-bottom: 4px; }
+.lc-finish-row { display: flex; gap: 8px; font-size: 0.75rem; font-variant-numeric: tabular-nums; line-height: 1.6; flex-wrap: wrap; }
+.lc-splits-table { border-collapse: collapse; font-size: 0.72rem; font-variant-numeric: tabular-nums; margin-top: 8px; }
+.lc-splits-table th { font-weight: 600; color: var(--lc-muted); text-align: right; padding: 1px 12px 1px 0; }
+.lc-splits-table td { text-align: right; padding: 1px 12px 1px 0; min-width: 44px; }
+.lc-splits-table th:first-child, .lc-splits-table td:first-child { text-align: left; color: var(--lc-muted); }
+.lc-splits-table .lc-split-best { color: var(--lc-hold); font-weight: 700; }
+.lc-splits-table .lc-split-gap { color: var(--lc-muted); }
 .lc-race-metres, .lc-race-time { font-variant-numeric: tabular-nums; font-size: 0.78rem; text-align: right; }
 .lc-race-metres { width: 90px; }
 .lc-race-time { width: 66px; }
@@ -365,6 +381,7 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
 .lc-race-play { color: #06201b !important; min-width: 112px; }
 .lc-race-transport .q-btn-group { box-shadow: none; --q-primary: #23504e; }
 .lc-race-summary, .lc-race-help { font-size: 0.72rem; color: var(--lc-muted); line-height: 1.5; margin-top: 10px; }
+.lc-race-board > .lc-race-summary { margin: 0 0 8px; min-height: 1.1rem; font-size: 0.8rem; color: var(--lc-text); }
 .lc-race-copy { gap: 8px; margin: 8px 0; }
 .lc-race-copy .q-btn { font-size: 0.72rem; }
 .lc-race [role="progressbar"]:focus-visible, .lc-mode-tabs .q-tab:focus-visible { outline: 2px solid var(--lc-hold); }
@@ -418,6 +435,10 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
   }
   .lc-panel { flex: none; width: 100%; height: auto; border-left: 0; }
   .lc-hud-top { top: 10px; left: 10px; right: 10px; }
+  .lc-views.lc-split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .lc-views.lc-split ~ .lc-hud-top { right: 10px; }
+  .lc-views.lc-split .lc-view-label { bottom: 8px; }
+  .lc-views.lc-split .lc-view-second .lc-view-label { bottom: auto; top: 8px; }
   .lc-brand { display: none; }  /* the header already names the app; leave the water to the swimmer */
   .lc-arms, .lc-anchor-card { flex-basis: 220px; width: 220px; }
   .lc-arms { padding: 3px; }
@@ -432,9 +453,11 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
   .lc-race-heading { padding: 12px; }
   .lc-race-board { padding: 12px; }
   .lc-race-result { gap: 6px; }
-  .lc-race-metres { width: 82px; }
-  .lc-race-time { width: 60px; }
+  .lc-race-metres { display: none; }
+  .lc-race-time { width: 52px; }
+  .lc-race-axis { margin-left: 24px; }
   .lc-race-transport .lc-spacer { display: none; }
+  .lc-header-race .lc-estimates { display: none; }  /* the lane chips already show each finish estimate */
 }
 /* Very narrow phones: drop the percent readout (the timeline marker shows it) so every dock button fits. */
 @media (max-width: 400px) {
@@ -454,4 +477,4 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
 .lc-trace .mean { stroke: rgba(231, 240, 234, 0.45); stroke-width: 0.6; stroke-dasharray: 4 3; }
 .lc-trace .lc-trace-marker { stroke: #fff; stroke-width: 1.2; }
 .lc-trace-text { font-size: 0.7rem; color: var(--lc-muted); margin-top: 6px; line-height: 1.4; }
-.lc-race-splits { font-size: 0.72rem; color: var(--lc-muted); line-height: 1.5; margin-top: 6px; white-space: pre-line; }
+.lc-race-splits { color: var(--lc-text); max-height: 140px; overflow-y: auto; }

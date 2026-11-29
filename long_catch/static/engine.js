@@ -493,6 +493,12 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     S.m = m;
     S.home = el.camera ? { position: el.camera.position.clone(), target: el.controls.target.clone() } : null;
     setTimeout(fitCamera, 50);
+    // Refit whenever the pane changes size (split view opening or closing, window resize, phone rotation).
+    if (!S.fitObserver && typeof ResizeObserver === 'function') {
+      let timer = 0;
+      S.fitObserver = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(fitCamera, 60); });
+      S.fitObserver.observe(el.$el);
+    }
     return true;
   }
 

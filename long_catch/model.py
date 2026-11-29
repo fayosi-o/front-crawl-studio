@@ -1295,6 +1295,12 @@ class RaceConfig:
                         'pace': [round(x, 4) for x in p.pace],
                         'splits': [round(x, 3) for x in p.splits],
                     },
+                    'breakdown': {
+                        'start': round(p.start_s, 3),
+                        'turns': round(p.turns_s, 3),
+                        'fatigue': round(p.fatigue_s, 3),
+                    },
+                    'lengthPace': [round(x, 3) for x in p.length_pace],
                 }
                 for v, p in zip(self.swimmers, self.profiles(), strict=True)
             ],

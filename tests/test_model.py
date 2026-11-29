@@ -517,6 +517,16 @@ def test_a_harder_effort_slows_more_over_a_long_race():
     assert easy.pace[-1] > hard.pace[-1]
 
 
+def test_race_breakdown_sums_to_the_gap_from_steady_swimming_and_each_length_has_a_pace():
+    view = ViewState()
+    for distance in (50, 100):
+        lane = RaceConfig((view,), distance).render_params()['lanes'][0]
+        gap = lane['finishTime'] - distance / view.metrics().speed
+        assert sum(lane['breakdown'].values()) == pytest.approx(gap, abs=0.01)
+        assert len(lane['lengthPace']) == len(lane['profile']['splits']) == distance // 25
+        assert all(0.5 < x < 3.0 for x in lane['lengthPace'])
+
+
 def test_solo_race_and_equal_setups():
     view = ViewState(settings=PRESETS['Compact connected'])
     solo = RaceConfig((view,), 100)

@@ -98,7 +98,7 @@ class LongCatchPage:
         ui.add_head_html(stylesheet())
         ui.add_body_html(engine_script())
         ui.colors(primary=PALETTE.hold)
-        with ui.element('header').classes('lc-header'):
+        with ui.element('header').classes('lc-header') as self.header:
             with ui.tabs(value='studio', on_change=lambda e: self.switch_mode(e.value)).classes('lc-mode-tabs'):
                 ui.tab('studio', label='Stroke studio', icon='accessibility_new').props('aria-label="Stroke studio"')
                 ui.tab('race', label='Race', icon='sports_score').props('aria-label="Race"')
@@ -125,6 +125,7 @@ class LongCatchPage:
     def switch_mode(self, mode: str) -> None:
         """Retain the studio intact; build the two race scenes only on first use."""
         racing = mode == 'race'
+        self.header.classes(add='lc-header-race') if racing else self.header.classes(remove='lc-header-race')
         self.studio.set_visibility(not racing)
         self.studio.client.run_javascript('window.scrollTo(0, 0)')  # the other tab may have been scrolled down the page
         self.race_space.set_visibility(racing)
