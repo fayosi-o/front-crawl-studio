@@ -146,6 +146,7 @@ class SwimmerBuilder:
                     self._leg(side, sign)
         self._lane_ropes()
         self._chain()
+        self._forces()
         return self.ids
 
     def _chain(self) -> None:
@@ -155,6 +156,14 @@ class SwimmerBuilder:
             self._register('chain' + side, band).visible(False)
             pulse = ui.scene.sphere(0.045, 16, 12).material(self.colors.patch, 0.0)
             self._register('chainPulse' + side, pulse).visible(False)
+
+    def _forces(self) -> None:
+        """Force arrows: what each hand pushes the body with, and the drag on the body (shaft and head each)."""
+        for name in ('forceR', 'forceL', 'forceDrag'):
+            shaft = ui.scene.cylinder(0.012, 0.012, 1, 10).material(self.colors.hold, 0.0)
+            self._register(name, shaft).visible(False)
+            head = ui.scene.cylinder(0.0, 0.035, 0.1, 12).material(self.colors.hold, 0.0)
+            self._register(name + 'Head', head).visible(False)
 
     def _register(self, name: str, obj):
         """Record ``obj``'s id under ``name`` for the engine and return it for chaining."""

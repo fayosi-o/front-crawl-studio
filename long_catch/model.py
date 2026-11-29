@@ -985,6 +985,7 @@ class ViewState:
     pressure: bool = False
     flow: bool = False
     chain: bool = False
+    forces: bool = False
     anchor: bool = False
     anchor_keep: bool = False  # leave each stroke's pin in the water as the body swims past
     catch_focus: bool = False
@@ -992,7 +993,7 @@ class ViewState:
     rhythm: RhythmName = 'even'
 
     def __post_init__(self) -> None:
-        for name in ('playing', 'split', 'pressure', 'flow', 'chain', 'anchor', 'anchor_keep', 'catch_focus'):
+        for name in ('playing', 'split', 'pressure', 'flow', 'chain', 'forces', 'anchor', 'anchor_keep', 'catch_focus'):
             if not isinstance(getattr(self, name), bool):
                 raise ValueError(f'{name} must be true or false')
         if self.drill not in DRILLS:
@@ -1119,6 +1120,7 @@ class ViewState:
             'pressure': self.pressure,
             'flow': self.flow,
             'chain': self.chain,
+            'forces': self.forces,
             'anchor': self.anchor,
             'anchorKeep': self.anchor_keep,
             'catchFocus': self.catch_focus,

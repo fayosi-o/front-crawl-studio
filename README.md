@@ -298,6 +298,9 @@ push finishes and dips in the coast, deeper at slow rates, with a draggy body or
 where the swimmer is now; **Pin** keeps the current curve as a dotted reference so you can change a setting and see how
 the speed through the stroke moves. The average equals the Speed tile, and the swimmer's body follows this curve.
 
+The **Force arrows** switch (View card) draws what each hand pushes the body forward with (teal) or drags it back with
+(red), and the drag on the body. A slipping hand or a loose core shrinks the teal arrow.
+
 ### Race
 
 1. Choose **25 m**, **50 m** or **100 m**, then **Solo** or **Two swimmers**.

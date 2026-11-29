@@ -663,6 +663,13 @@ class LongCatchPage:
                 'snaps as the hips turn. Teal when the arm, core and opposite kick work as one line; red when '
                 'the link breaks.'
             )
+            forces = ui.switch(
+                'Force arrows', value=self.view.forces, on_change=lambda e: self.set_switch('forces', e.value)
+            )
+            forces.classes('lc-forces-toggle').tooltip(
+                'What each hand pushes the body forward with (teal) or drags it back with (red), and the drag '
+                'on the body. A slipping hand or a loose core shrinks the teal arrow.'
+            )
             keep = ui.switch(
                 'Keep anchor pins',
                 value=self.view.anchor_keep,

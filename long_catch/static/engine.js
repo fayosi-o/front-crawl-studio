@@ -456,7 +456,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       }
     }
     m.water.material.depthWrite = false;
-    for (const k of ['chainR', 'chainL', 'chainPulseR', 'chainPulseL']) {
+    for (const k of ['chainR', 'chainL', 'chainPulseR', 'chainPulseL', 'forceR', 'forceL', 'forceDrag',
+      'forceRHead', 'forceLHead', 'forceDragHead']) {
       Object.assign(m[k].material, { depthWrite: false, depthTest: false, transparent: true });
       m[k].renderOrder = 11;
     }
@@ -1569,6 +1570,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     }
     const s = m.motion;
     let forward = 0, sideways = 0, vertical = 0, torque = 0, tipping = 0, kickDrive = 0;
+    const handForce = {R: 0, L: 0};
     // A loose core: part of each pull twists the trunk toward the pulling arm instead of moving the body.
     const leak = 1 - coreLink(P, S.faults);
     body.updateMatrixWorld(true);
@@ -1596,6 +1598,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
         const fx = load * p.normal.x, fy = load * p.normal.y, fz = load * p.normal.z;
         if (p.hand) {
           forward += fx * (1 - 0.35 * leak);
+          handForce[p.joint.slice(-1)] += fx * (1 - 0.35 * leak);
           torque -= 0.35 * leak * Math.abs(fx) * Math.sign(p.pos.y);
         }
         else {
@@ -1613,6 +1616,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
         p.known = true;
       }
     }
+    m.handForce = handForce;
     // Calibrate on arms only so kick changes aren't averaged away. Kick thrust is capped at
     // 16% of the reference arm load; exposed thighs and bent knees also add a little resistance.
     const legDrag = ['R', 'L'].reduce((sum, side) => sum + Math.sin(m['leg' + side].rotation.y) ** 2
@@ -1798,6 +1802,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     moveThroughWater(m, P, scaled, slipness, breath, previousX, resetMotion);
 
     showChain(m, P, F, right, left);
+    showForces(m, P);
     showAnchor(m, P, scaled, right, left);
     showFocus(m, P, right, left);
     return [right, left, slipness];
@@ -1977,6 +1982,45 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     return clamp((0.35 + 0.65 * P.drive) * (0.25 + 0.75 * (P.core ?? 1)) * (F.flathips ? 0.35 : 1) * (F.samesidekick ? 0.35 : 1)
       * (F.crossover ? 0.6 : 1) * (F.snaking ? 0.6 : 1) * (F.earlyroll ? 0.6 : 1) * (F.kneekick ? 0.6 : 1), 0, 1);
   }
+  // Force arrows: each hand's push on the body (teal forward, red back, length from its share of the felt
+  // load) and the body's drag, growing with speed. Reads the same hand forces the grip and core act on.
+  const forceScratch = [];
+  function arrow(m, name, from, dx, colour, opacity) {
+    const shaft = m[name], head = m[name + 'Head'], len = Math.abs(dx);
+    shaft.visible = head.visible = len > 0.01;
+    if (len <= 0.01) return;
+    const [a, d] = forceScratch, dir = Math.sign(dx);
+    a.copy(from);
+    shaft.position.set(a.x + dx / 2, a.y, a.z);
+    shaft.scale.set(1, len, 1);
+    shaft.rotation.set(0, 0, -Math.PI / 2);
+    head.position.set(a.x + dx + dir * 0.05, a.y, a.z);
+    head.rotation.set(0, 0, -dir * Math.PI / 2);
+    for (const part of [shaft, head]) {
+      part.material.color.setRGB(colour[0], colour[1], colour[2]);
+      part.material.opacity = opacity;
+    }
+  }
+
+  function showForces(m, P) {
+    const on = !!P.forces && m.handForce;
+    for (const k of ['forceR', 'forceL', 'forceDrag', 'forceRHead', 'forceLHead', 'forceDragHead']) {
+      if (!on) m[k].visible = false;
+    }
+    if (!on) return;
+    if (!forceScratch.length) for (let i = 0; i < 2; i++) forceScratch.push(new THREE.Vector3());
+    const [a] = forceScratch, ref = Math.max(0.05, m.motion.load);
+    for (const s of ['R', 'L']) {
+      m['ha' + s].getWorldPosition(a);
+      const f = m.handForce[s], push = clamp(f / (2.5 * ref), -1, 1);
+      arrow(m, 'force' + s, a, 0.55 * push, push >= 0 ? C.hold : C.slip, 0.9);
+    }
+    m.chest.parent.getWorldPosition(a);
+    a.z += 0.12;
+    const rel = m.motion.speed / Math.max(0.1, P.speed);
+    arrow(m, 'forceDrag', a, -0.3 * clamp(rel * rel, 0, 1.6), C.slip, 0.75);
+  }
+
   function showChain(m, P, F, right, left) {
     for (const s of ['R', 'L']) m['chain' + s].visible = m['chainPulse' + s].visible = !!P.chain;
     if (!P.chain) return;
