@@ -13,7 +13,10 @@ These instructions are platform-neutral. Windows notes are at the end;
 - `main.py` is a thin entry point. Keep it that way.
 - `long_catch/model.py` is pure and UI-free: settings, phases, timing, faults,
   and estimates. All maths that can be unit tested lives here.
-- `long_catch/app.py` owns per-client state (`ViewState`) and the NiceGUI page.
+- `long_catch/app.py` owns per-client state (`ViewState`) and the NiceGUI studio page. The widgets it shares with the
+  race (`SLIDERS`, `stroke_controls`, `bounded_number`, the speed chart) are in `controls.py`, the Race tab is
+  `race_ui.py`, and `share.py` turns a setup into the link fragment (`#rate=50&faults=flathips`) the studio opens on and
+  keeps current. Nothing is stored; a link with bad values falls back to the defaults for those.
 - `long_catch/physics.py` is the speed core: `speed_curve` steps the body through one group of strokes (each hand's
   drive is a pulse of thrust, quadratic drag coasts between them, a waltz surge reshapes the pulse) and solves the
   thrust so the time-weighted average equals `estimate_metrics`' speed. `render_params` sends it as `speedCurve`; in the
@@ -184,6 +187,13 @@ elbow with a six-beat kick). A new fault needs:
 - The swimmer is a simple volumetric human built from primitives: not a stick
   figure and not realistic anatomy.
 - Don't add pages, persistence, or services unless asked.
+
+## Golden arm paths
+
+`tests/browser_golden.js` compares each elbow and wrist (relative to the body, at twelve phases, for three presets) with
+`tests/golden_arms.json` and fails on a move of more than 2 cm. After an arm-solver change that should move the arms,
+look at the result, then regenerate on purpose with
+`UPDATE_GOLDEN=1 node tools/browser_checks.js http://127.0.0.1:8080/ browser_golden` and commit the JSON with the change.
 
 ## Checks
 

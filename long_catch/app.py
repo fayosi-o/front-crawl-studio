@@ -2,31 +2,45 @@
 
 from __future__ import annotations
 
-import math
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+import json
+from dataclasses import replace
 from itertools import pairwise
 from typing import Any
 
 from nicegui import ui
 
 from long_catch.auth import hosted
-from long_catch.engine import BrowserEngine, RaceEngine, engine_script
+from long_catch.controls import (
+    ANGLE_LABELS,
+    BRAND,
+    DRILL_LABELS,
+    FAULT_ICONS,
+    PACE,
+    PLAYBACK_LABELS,
+    RHYTHM_LABELS,
+    STATS,
+    TRAIL_LABELS,
+    SliderSpec,
+    bounded_number,
+    change_text,
+    enable,
+    icon_button,
+    section_title,
+    stroke_controls,
+    trace_svg,
+)
+from long_catch.engine import BrowserEngine, engine_script
 from long_catch.model import (
     DRILLS,
     FAULTS,
     PHASE_LABELS,
-    PLAYBACK_SPEEDS,
     PRESETS,
-    RACE_DISTANCES,
-    RACE_PLAYBACK_SPEEDS,
     RHYTHMS,
     SETTING_RANGES,
     TRAIL_SECONDS,
     Advice,
     Metrics,
     Phase,
-    RaceConfig,
     StrokeSettings,
     ViewState,
     advice,
@@ -39,355 +53,14 @@ from long_catch.model import (
     timeline_boundaries,
 )
 from long_catch.physics import SpeedCurve, speed_curve
+from long_catch.race_ui import RaceMode
+from long_catch.share import decode, encode
 from long_catch.swimmer import SwimmerBuilder
 from long_catch.theme import PALETTE, stylesheet
 
 STEP = 0.05  # fraction of a cycle moved by each step button or arrow key
 TRAIL_STEP = 0.5  # seconds per notch of the trail-length slider
 NARROW_SEGMENT = 0.05  # timeline segments shorter than this share of the cycle hide their label
-
-
-@dataclass(frozen=True, slots=True)
-class SliderSpec:
-    """Label, unit, tooltip, and optional end-of-range captions for one stroke slider."""
-
-    key: str  # StrokeSettings field name
-    label: str
-    unit: str
-    hint: str
-    low: str = ''
-    high: str = ''
-    step: int = 1
-
-
-SLIDERS: tuple[SliderSpec, ...] = (
-    SliderSpec(
-        'rate',
-        'Stroke rate',
-        ' spm',
-        'Hand entries per minute. Lower rates lengthen the underwater path but coast longer between strokes; '
-        'higher rates go faster for more effort, and above about 50 spm a weak catch starts to slip.',
-    ),
-    SliderSpec('catch', 'Catch quality', '%', 'How early and firmly the forearm sets against the water.'),
-    SliderSpec(
-        'roll',
-        'Body roll',
-        '°',
-        'Peak rotation of the chest about the long axis. About 35–55° costs nothing; flatter or further adds drag.',
-    ),
-    SliderSpec(
-        'hips',
-        'Hip turn',
-        '°',
-        'Extra hip rotation on top of the body roll, so the hips turn further than the chest. The Ocean Walker '
-        'stroke powers itself this way, with the shoulders relaxed. A look at the animation only: it does '
-        'not change the estimates.',
-        'with the chest',
-        'hips lead',
-    ),
-    SliderSpec(
-        'lowarm',
-        'Arm recovery',
-        '%',
-        'How high the elbow rides as the arm swings forward over the water. 0% is the usual high bent elbow; '
-        'higher keeps the arm low and relaxed with the hand skimming the surface, easier on the shoulder. '
-        'A look at the animation only: it does not change the estimates.',
-        'high elbow',
-        'low and relaxed',
-    ),
-    SliderSpec(
-        'head',
-        'Head position',
-        '°',
-        'Angle of the head from the line of the spine: 0° looks straight down at the floor, and about 0–15° '
-        'costs nothing. Lifted to look forward, the hips and legs sink; tucked chin to chest, the head buries '
-        'and drives the front end down.',
-        'chin tucked',
-        'looking forward',
-    ),
-    SliderSpec(
-        'arch',
-        'Back arch',
-        '°',
-        'How far the chest leans up and out from the hips. A few degrees is natural and free; a hollow back '
-        'sinks the legs and adds drag, more so at a fast pace.',
-        'flat',
-        'arched',
-    ),
-    SliderSpec(
-        'glide',
-        'Glide length',
-        '%',
-        'Time spent reaching forward before the catch, not distance in metres. '
-        '50% is normal. Longer glides lose more momentum; stroke rate stays unchanged.',
-        'earlier catch',
-        'longer glide',
-    ),
-    SliderSpec('slip', 'Slip', '%', 'How much the hand slides through the water instead of holding it.'),
-    SliderSpec(
-        'width',
-        'Pull width',
-        '%',
-        'Where the hand travels under water: in under the body with the elbow out (power diamond), '
-        'or wide of the shoulder with a straighter arm. A hand wide of the shoulder sweeps sideways and holds less.',
-        'under body',
-        'wide of shoulder',
-    ),
-    SliderSpec(
-        'depth',
-        'Stroke depth',
-        '%',
-        'How deep the hand travels under the body during the pull. A deep, straight arm presses down '
-        'before it pushes back; a hand held tight to the body has a short lever.',
-        'close to body',
-        'deep',
-    ),
-    SliderSpec(
-        'entry',
-        'Entry angle',
-        '°',
-        'How steeply the arm extends after the hand enters.',
-        'near surface',
-        'toward floor',
-    ),
-    SliderSpec(
-        'drive',
-        'Drive balance',
-        '%',
-        'How much the hips lead and connect the pull. Arm-driven pulls twist the trunk and lose drive.',
-        'arm-driven',
-        'hip-connected',
-    ),
-    SliderSpec(
-        'core',
-        'Core connection',
-        '%',
-        'How firmly the trunk carries the pull. A loose core lets each pull twist the chest and sag the middle: '
-        'the hand slides instead of anchoring and the body gains less. Watch it in Anchor and Cross-body link.',
-        'loose',
-        'braced',
-    ),
-    SliderSpec(
-        'swing',
-        'Rhythm swing',
-        '%',
-        'The rhythm multiplier: how uneven the chosen Rhythm (in Drills) is. 0 keeps every stroke equal; 100 makes '
-        'the long strokes about three times the short ones. Short strokes hurry the catch and slip, long ones '
-        'glide and lose momentum, so an uneven rhythm costs pace. Full and Fist drills only.',
-        'even',
-        'pronounced',
-    ),
-    SliderSpec(
-        'surge',
-        'Surge timing',
-        '%',
-        'When in each stroke the waltz speeds up: low rips through the water early in the stroke, high holds back '
-        'and surges right at the finish. Early means more slip; late adds a little push but costs more effort '
-        'than it gains. Waltz in the Full and Fist drills.',
-        'early',
-        'late',
-    ),
-    SliderSpec(
-        'kick',
-        'Kick amplitude',
-        '%',
-        'Kick size. A kick lifts the legs; still legs sink and drag. A six-beat kick adds a little speed '
-        'for a lot of effort, and a big kick leaves the streamline.',
-        'still legs',
-        'strong flutter',
-    ),
-    SliderSpec(
-        'beats',
-        'Kick timing',
-        '-beat',
-        'Kicks per arm cycle. In a two-beat kick each downbeat lands as the opposite hand catches '
-        'and snaps the hips onto the next side.',
-        '2-beat glide',
-        '6-beat drive',
-        step=2,
-    ),
-    SliderSpec(
-        'breath',
-        'Breathing',
-        ' strokes',
-        'Hand entries per breath. Odd counts alternate sides (bilateral breathing); '
-        'even counts always breathe to the right. With a head lift, every breath costs time.',
-        'every 2',
-        'every 5',
-    ),
-    SliderSpec(
-        'height',
-        'Swimmer height',
-        ' cm',
-        'Standing height. Longer levers cover more distance per stroke for the same effort. Presets keep it.',
-        'shorter',
-        'taller',
-    ),
-)
-# Import-time checks that the UI tables stay in step with the model.
-assert {spec.key for spec in SLIDERS} == set(SETTING_RANGES)
-SLIDER_SPECS = {spec.key: spec for spec in SLIDERS}
-MAIN_SLIDERS = ('rate', 'catch', 'slip', 'drive', 'core', 'swing')
-
-ANGLE_LABELS = {'top': 'Top', 'side': 'Side', 'front': 'Front', 'below': 'Below', 'hand': 'Hand'}
-TRAIL_LABELS = {'off': 'Off', 'hands': 'Hands', 'feet': 'Feet', 'both': 'Both'}
-
-PLAYBACK_LABELS = {0.25: '¼×', 0.5: '½×', 1.0: '1×'}
-assert set(PLAYBACK_LABELS) == set(PLAYBACK_SPEEDS)
-
-FAULT_ICONS = {
-    'crossover': 'compare_arrows',
-    'samesidekick': 'swap_horiz',
-    'overrotation': 'rotate_right',
-    'overreach': 'front_hand',
-    'flathips': 'horizontal_rule',
-    'sinking': 'trending_down',
-    'snaking': 'gesture',
-    'kneekick': 'directions_bike',
-    'rushing': 'fast_forward',
-    'headlift': 'arrow_upward',
-    'earlyexit': 'exit_to_app',
-    'droppedelbow': 'vertical_align_bottom',
-    'lopsided': 'balance',
-    'earlyroll': 'sync',
-    'wristpress': 'back_hand',
-    'shoulderreach': 'open_in_full',
-    'hipfinish': 'rotate_right',
-    'pushdown': 'south',
-    'flatpush': 'arrow_back',
-    'upsweep': 'north_east',
-    'paddles': 'pan_tool',
-}
-assert set(FAULT_ICONS) == set(FAULTS)
-
-RHYTHM_LABELS = {name: r.label for name, r in RHYTHMS.items()}
-DRILL_LABELS = {'off': 'Full', 'catchup': 'Catch-up', 'single': 'One arm', 'fist': 'Fist'}
-assert set(DRILL_LABELS) == set(DRILLS)
-BRAND = 'Front-crawl stroke explorer'
-
-PACE: tuple[tuple[str, str, str], ...] = (
-    ('pace', 'Pace / 100 m', 'Steady-speed time for 100 m, without dives or turns.'),
-    ('swolf', 'SWOLF', 'Strokes plus seconds for one 25 m length. Lower is more efficient.'),
-    ('speed', 'Speed', 'Average swimming speed.'),
-    (
-        'effort',
-        'Effort',
-        'Estimated work rate against an all-out sprint: the push at this pace, hand slip, arm turnover and the kick.',
-    ),
-)
-
-STATS: tuple[tuple[str, str, str], ...] = (
-    ('dps', 'Distance / stroke', 'm/stroke'),
-    ('spl', 'Strokes / 25 m', 'Stk/25'),
-    ('t25', 'Time / 25 m', 'Time/25'),
-    ('carry', 'Momentum carry', 'Carry'),
-)
-
-
-def bounded_number(value: Any, low: float, high: float, step: float = 1) -> float | None:
-    """A browser value clamped to [low, high] and snapped to the control's ``step``, or None if it is
-    not a finite number. A client can send anything over the socket, not only what the control allows.
-    Whole-number bounds and step give an int."""
-    if isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(number):
-        return None
-    return low + step * round((min(high, max(low, number)) - low) / step)
-
-
-TRACE_W, TRACE_H = 300, 92
-TRACE_TOP = 1.6  # m/s at the top of the speed chart, unless a curve peaks higher
-
-
-def trace_svg(curve: SpeedCurve, reference: SpeedCurve | None = None) -> str:
-    """The speed-through-the-stroke chart: a filled curve, the average, stroke ticks and a pinned reference."""
-    top = max(TRACE_TOP, 1.1 * curve.high, 1.1 * reference.high if reference else 0.0)
-
-    def path(c: SpeedCurve) -> str:
-        pts = [*zip(c.x, c.v, strict=True), (float(c.strokes), c.v[0])]
-        return ' '.join(f'{x / c.strokes * TRACE_W:.1f},{TRACE_H - v / top * TRACE_H:.1f}' for x, v in pts)
-
-    def y(speed: float) -> float:
-        return TRACE_H - speed / top * TRACE_H
-
-    grid = ''.join(
-        f'<line x1="0" x2="{TRACE_W}" y1="{y(g):.1f}" y2="{y(g):.1f}" class="g"/>'
-        f'<text x="2" y="{y(g) - 2:.1f}">{g:g} m/s</text>'
-        for g in (0.5, 1.0, 1.5)
-        if g < top
-    )
-    tick_x = [i * TRACE_W / curve.strokes for i in range(1, curve.strokes)]
-    ticks = ''.join(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{TRACE_H}" class="t"/>' for x in tick_x)
-    mean_y = y(curve.mean)
-    ref = f'<polyline points="{path(reference)}" class="ref"/>' if reference else ''
-    return (
-        f'<svg viewBox="0 0 {TRACE_W} {TRACE_H}" role="img" aria-label="Body speed through the stroke">'
-        f'{grid}{ticks}<polygon points="0,{TRACE_H} {path(curve)} {TRACE_W},{TRACE_H}" class="fill"/>'
-        f'<polyline points="{path(curve)}" class="line"/>{ref}'
-        f'<line x1="0" x2="{TRACE_W}" y1="{mean_y:.1f}" y2="{mean_y:.1f}" class="mean"/>'
-        f'<line x1="0" x2="0" y1="0" y2="{TRACE_H}" class="lc-trace-marker"/></svg>'
-    )
-
-
-def section_title(text: str) -> ui.label:
-    """Small uppercase heading used at the top of each panel card."""
-    return ui.label(text).classes('lc-section-title')
-
-
-def stroke_slider(
-    spec: SliderSpec, value: int, on_change: Callable[[Any], None], prefix: str = ''
-) -> tuple[ui.slider, ui.label]:
-    """Shared stroke control for the studio and the selected race swimmer."""
-    lo, hi = SETTING_RANGES[spec.key]
-    with ui.element('div').classes('lc-control'):
-        with ui.row().classes('lc-control-head'):
-            ui.label(spec.label).classes('lc-control-label')
-            ui.icon('info_outline').classes('lc-info').tooltip(spec.hint)
-            ui.element('div').classes('lc-spacer')
-            value_label = ui.label(f'{value}{spec.unit}').classes('lc-value')
-        slider = ui.slider(min=lo, max=hi, step=spec.step, value=value, on_change=lambda e: on_change(e.value)).props(
-            f'aria-label="{prefix}{spec.label}"'
-        )
-        if spec.low:
-            with ui.row().classes('lc-control-range'):
-                ui.label(spec.low)
-                ui.label(spec.high)
-    return slider, value_label
-
-
-def stroke_controls(
-    settings: StrokeSettings, on_change: Callable[[SliderSpec, Any], None], prefix: str = ''
-) -> tuple[dict[str, ui.slider], dict[str, ui.label]]:
-    """Keep the main pace controls visible and group detailed stroke settings."""
-    sliders, values = {}, {}
-
-    def build(spec: SliderSpec) -> None:
-        sliders[spec.key], values[spec.key] = stroke_slider(
-            spec, getattr(settings, spec.key), lambda value: on_change(spec, value), prefix
-        )
-
-    for spec in SLIDERS:
-        if spec.key in MAIN_SLIDERS:
-            build(spec)
-    caption = 'Glide, roll, head, arch, width, depth, entry, kick, breathing and height'
-    with ui.expansion('Motion details', caption=caption).classes('lc-motion-details w-full'):
-        for spec in SLIDERS:
-            if spec.key not in MAIN_SLIDERS:
-                build(spec)
-    return sliders, values
-
-
-def change_text(settings: StrokeSettings, changes: tuple[tuple[str, int], ...]) -> str:
-    """Describe setting changes as 'Slip 8% → 0%'."""
-    parts = []
-    for key, value in changes:
-        spec = SLIDER_SPECS[key]
-        parts.append(f'{spec.label} {getattr(settings, key)}{spec.unit} → {value}{spec.unit}')
-    return ', '.join(parts)
 
 
 class LongCatchPage:
@@ -416,6 +89,7 @@ class LongCatchPage:
         self.pinned = False
         self.dock_shown = True
         self.race: RaceMode | None = None
+        self._link = ''  # the fragment the address bar carries now (see _sync_link)
 
     # ---- layout -------------------------------------------------------------------------------
 
@@ -582,12 +256,7 @@ class LongCatchPage:
         self.pin_button.props(f'aria-pressed={str(self.pinned).lower()}')
         self.engine.fit()
 
-    @staticmethod
-    def _icon_button(icon: str, tooltip: str, on_click) -> ui.button:
-        """Round icon-only button; the tooltip doubles as its accessible name."""
-        button = ui.button(icon=icon, on_click=on_click).props(f'flat round dense aria-label="{tooltip}"')
-        button.tooltip(tooltip)
-        return button
+    _icon_button = staticmethod(icon_button)
 
     def _build_panel(self) -> None:
         """Right-hand settings panel, one card per group of controls."""
@@ -834,6 +503,17 @@ class LongCatchPage:
         """Wait for the browser to connect, then hand the scene to the engine."""
         await ui.context.client.connected()
         self.engine.start(self.scene.id, self.scene_ids, self.view.render_params())
+        # A link that carries a setup (#rate=50&faults=flathips) opens on it.
+        try:
+            fragment = await self.scene.client.run_javascript('location.hash', timeout=3.0)
+        except TimeoutError:
+            return
+        linked = decode(fragment if isinstance(fragment, str) else '')
+        if fragment and linked != self.view:
+            self._move_sliders(linked.settings)
+            self.view = linked
+            self._link = encode(linked)
+            self._render()
 
     # ---- rendering -----------------------------------------------------------------------------
 
@@ -849,6 +529,15 @@ class LongCatchPage:
         self._render_timeline(metrics)
         self._render_view()
         self.engine.set(self.view.render_params(metrics))
+        self._sync_link()
+
+    def _sync_link(self) -> None:
+        """Keep the address bar's fragment equal to the setup, so copying the page's link shares the stroke."""
+        link = encode(self.view)
+        if link != self._link:
+            self._link = link
+            target = json.dumps('#' + link) if link else 'location.pathname + location.search'
+            self.scene.client.run_javascript(f"history.replaceState(null, '', {target})")
 
     def _curve(self) -> SpeedCurve:
         v = self.view
@@ -948,13 +637,7 @@ class LongCatchPage:
         if split_changed:
             self.engine.fit()
 
-    @staticmethod
-    def _enable(element: ui.element, enabled: bool) -> None:
-        """Toggle Quasar's ``disable`` prop."""
-        if enabled:
-            element.props(remove='disable')
-        else:
-            element.props('disable')
+    _enable = staticmethod(enable)
 
     def _render_transport(self) -> None:
         """Swap the play button's icon and accessible label."""
@@ -1032,260 +715,6 @@ class LongCatchPage:
                 segment.classes(add='lc-seg-narrow')
             else:
                 segment.classes(remove='lc-seg-narrow')
-
-
-class RaceMode:
-    """Independent lane settings and a browser-owned race clock, on the same page."""
-
-    def __init__(self, studio_view: Callable[[], ViewState], show_estimates: Callable[[Metrics, str], None]) -> None:
-        self.studio_view = studio_view
-        self.show_estimates = show_estimates
-        self.engine = RaceEngine()
-        self.swimmers = [ViewState(settings=PRESETS[name]) for name in ('Long power', 'Short slipping')]
-        self.distance = 50
-        self.count = 2
-        self.selected = 0
-        self.applying = False
-        self.scenes: list[dict[str, Any]] = []
-        self.scene_elements: list[ui.scene] = []
-        self.names: list[ui.label] = []
-        self.estimates: list[ui.label] = []
-        self.sliders: dict[str, ui.slider] = {}
-        self.values: dict[str, ui.label] = {}
-        self._last_config: RaceConfig | None = None
-
-    def config(self) -> RaceConfig:
-        return RaceConfig(tuple(self.swimmers[: self.count]), self.distance)
-
-    def build(self) -> None:
-        with ui.element('div').classes('lc-race-stage'):
-            with ui.element('div').classes('lc-race-heading'):
-                with ui.column().classes('gap-0'):
-                    ui.label('Race lab').classes('lc-title')
-                    ui.label('Estimated race / continuous swim').classes('lc-subtitle')
-                with ui.column().classes('items-end gap-0'):
-                    ui.label('Ready').classes('lc-race-status')
-                    ui.label('0.00 s').classes('lc-race-clock')
-            with ui.element('div').classes('lc-race-lanes') as self.lanes:
-                for i, key in enumerate(('a', 'b')):
-                    with ui.element('div').classes(f'lc-race-lane lc-race-lane-{key}') as lane:
-                        if i == 1:
-                            self.second_lane = lane
-                        with ui.element('div').classes('lc-race-lane-title'):
-                            ui.label(f'Swimmer {key.upper()}').classes(f'lc-lane-tag lc-lane-{key}')
-                            self.names.append(ui.label().classes('lc-race-setup-name'))
-                            self.estimates.append(ui.label().classes('lc-subtitle'))
-                        scene = ui.scene(
-                            width=600,
-                            height=550,
-                            grid=False,
-                            background_color=PALETTE.background,
-                            fps=60,
-                            camera=ui.scene.perspective_camera(fov=42),
-                        )
-                        with scene:
-                            palette = replace(PALETTE, cap=PALETTE.hold if i == 0 else PALETTE.patch)
-                            ids = SwimmerBuilder(palette=palette).build()
-                        scene.move_camera(0.3, -2.5, 1.8, -0.3, 0, -0.15, duration=0)
-                        self.scenes.append({'id': scene.id, 'ids': ids})
-                        self.scene_elements.append(scene)
-            self._build_board()
-        self._build_panel()
-        self._render()
-
-    def _build_board(self) -> None:
-        with ui.element('div').classes('lc-race-board'):
-            for i, key in enumerate(('a', 'b')):
-                with ui.element('div').classes('lc-race-result') as row:
-                    if i == 1:
-                        self.second_result = row
-                    ui.label(key.upper()).classes(f'lc-lane-tag lc-lane-{key}')
-                    with (
-                        ui.element('div')
-                        .classes(f'lc-race-track lc-race-track-{key}')
-                        .props(f'role=progressbar aria-label="Swimmer {key.upper()} distance" aria-valuemin=0')
-                    ):
-                        ui.element('div').classes(f'lc-race-fill lc-race-fill-{key}')
-                    ui.label().classes(f'lc-race-metres lc-race-metres-{key}')
-                    ui.label().classes(f'lc-race-time lc-race-time-{key}')
-                    ui.label().classes(f'lc-race-place lc-race-place-{key}')
-            with ui.row().classes('lc-race-transport'):
-                with (
-                    ui.button(on_click=lambda: self.engine.call('toggle'))
-                    .props('no-caps unelevated')
-                    .classes('lc-race-play')
-                ):
-                    ui.label('Start race').classes('lc-race-play-label')
-                ui.button('Reset race', icon='restart_alt', on_click=lambda: self.engine.call('reset')).props(
-                    'flat no-caps'
-                )
-                ui.element('div').classes('lc-spacer')
-                ui.toggle(
-                    {speed: f'{speed:g}x' for speed in RACE_PLAYBACK_SPEEDS},
-                    value=1.0,
-                    on_change=lambda e: self.set_speed(e.value),
-                ).props('no-caps').tooltip('Race playback speed; finish times stay in simulated seconds')
-                LongCatchPage._icon_button(
-                    'center_focus_strong', 'Reset race cameras', lambda: self.engine.call('resetCamera')
-                )
-            ui.label().classes('lc-race-summary').props('aria-live=polite')
-            ui.label().classes('lc-race-splits')
-
-    def _build_panel(self) -> None:
-        with ui.element('div').classes('lc-panel'):
-            with ui.element('div').classes('lc-card'):
-                section_title('Race setup')
-                ui.toggle(
-                    {d: f'{d} m' for d in RACE_DISTANCES},
-                    value=self.distance,
-                    on_change=lambda e: self.change_distance(e.value),
-                ).props('no-caps spread').classes('lc-segmented').tooltip('Race distance')
-                ui.toggle(
-                    {1: 'Solo', 2: 'Two swimmers'},
-                    value=self.count,
-                    on_change=lambda e: self.change_count(e.value),
-                ).props('no-caps spread').classes('lc-segmented q-mt-sm')
-                ui.label('Changing a setup resets the race. Leaving this tab pauses it.').classes('lc-race-help')
-            with ui.element('div').classes('lc-card'):
-                self.editor_title = section_title('Configure swimmer A')
-                self.lane_toggle = (
-                    ui.toggle({0: 'Swimmer A', 1: 'Swimmer B'}, value=0, on_change=lambda e: self.select_lane(e.value))
-                    .props('no-caps spread')
-                    .classes('lc-segmented')
-                )
-                self.preset = (
-                    ui.select(
-                        list(PRESETS),
-                        label='Race preset',
-                        value='Long power',
-                        on_change=lambda e: self.preset_changed(e.value),
-                    )
-                    .props('outlined dense options-dense')
-                    .classes('w-full q-mt-md')
-                )
-                with ui.row().classes('lc-race-copy'):
-                    ui.button('Use studio setup', on_click=self.copy_studio).props('flat dense no-caps').tooltip(
-                        'Replace the selected swimmer with the studio stroke and faults'
-                    )
-                    self.copy_button = ui.button('Copy A to B', on_click=self.copy_lane).props('flat dense no-caps')
-                    self.copy_button.tooltip('Copy the selected swimmer to the other lane')
-                self.sliders, self.values = stroke_controls(
-                    self.swimmers[0].settings, self.slider_changed, prefix='Race '
-                )
-                self.fault_select = (
-                    ui.select(
-                        {key: fault.label for key, fault in FAULTS.items()},
-                        multiple=True,
-                        value=[],
-                        label='Race stroke faults',
-                        on_change=lambda e: self.faults_changed(e.value),
-                    )
-                    .props('outlined dense use-chips options-dense')
-                    .classes('w-full q-mt-md')
-                )
-
-    def start(self) -> None:
-        self.engine.start(self.scenes, self.config().render_params())
-
-    def set_active(self, active: bool) -> None:
-        for i, scene in enumerate(self.scene_elements):
-            scene.props(f'fps={60 if active and i < self.count else 1}')
-        self.engine.call('setActive', active)
-
-    def set_speed(self, value: Any) -> None:
-        if value in RACE_PLAYBACK_SPEEDS:
-            self.engine.call('setSpeed', value)
-
-    def change_distance(self, value: Any) -> None:
-        if value not in RACE_DISTANCES:
-            return
-        self.distance = value
-        self._render()
-
-    def change_count(self, value: Any) -> None:
-        if value not in (1, 2):
-            return
-        self.count = value
-        if value == 1:
-            self.selected = 0
-        self.second_lane.set_visibility(value == 2)
-        self.second_result.set_visibility(value == 2)
-        self.scene_elements[1].props(f'fps={60 if value == 2 else 1}')
-        self.lanes.classes(add='lc-race-solo' if value == 1 else '', remove='lc-race-solo' if value == 2 else '')
-        LongCatchPage._enable(self.lane_toggle, value == 2)
-        LongCatchPage._enable(self.copy_button, value == 2)
-        self._render()
-
-    def select_lane(self, value: Any) -> None:
-        if not self.applying and value in (0, 1):
-            self.selected = value
-            self._render_editor()
-
-    def preset_changed(self, name: str | None) -> None:
-        if not self.applying and name is not None:
-            view = self.swimmers[self.selected]
-            self.swimmers[self.selected] = replace(view, settings=preset_for(name, view.settings))
-            self._render()
-
-    def slider_changed(self, spec: SliderSpec, raw: Any) -> None:
-        value = bounded_number(raw, *SETTING_RANGES[spec.key], spec.step)
-        if not self.applying and value is not None:
-            view = self.swimmers[self.selected]
-            self.swimmers[self.selected] = replace(view, settings=view.settings.with_values(**{spec.key: value}))
-            self._render()
-
-    def faults_changed(self, values: list[str]) -> None:
-        if not self.applying:
-            self.swimmers[self.selected] = replace(self.swimmers[self.selected], faults=frozenset(values))
-            self._render()
-
-    def copy_studio(self) -> None:
-        source = self.studio_view()
-        self.swimmers[self.selected] = replace(
-            self.swimmers[self.selected], settings=source.settings, faults=source.faults
-        )
-        self._render()
-
-    def copy_lane(self) -> None:
-        self.swimmers[1 - self.selected] = replace(self.swimmers[self.selected])
-        self._render()
-
-    def _render_editor(self) -> None:
-        view = self.swimmers[self.selected]
-        self.applying = True
-        try:
-            self.lane_toggle.value = self.selected
-            self.preset.value = matching_preset(view.settings)
-            self.fault_select.value = sorted(view.faults)
-            for spec in SLIDERS:
-                value = getattr(view.settings, spec.key)
-                self.sliders[spec.key].value = value
-                self.values[spec.key].text = f'{value}{spec.unit}'
-        finally:
-            self.applying = False
-        self.editor_title.text = f'Configure swimmer {"B" if self.selected else "A"}'
-        self.editor_title.classes(replace=f'lc-section-title lc-lane-{"b" if self.selected else "a"}')
-        self.preset.props(f'display-value="{matching_preset(view.settings) or "Custom"}"')
-        self.copy_button.text = 'Copy B to A' if self.selected else 'Copy A to B'
-        self.show_estimates(view.metrics(), f'Swimmer {"B" if self.selected else "A"} estimates')
-
-    def _render(self) -> None:
-        finishes = RaceConfig(tuple(self.swimmers), self.distance).finish_times()  # both lanes, even in solo
-        for i, view in enumerate(self.swimmers):
-            self.names[i].text = matching_preset(view.settings) or 'Custom'
-            metrics = view.metrics()
-            finish = finishes[i]
-            speed = 25 / metrics.seconds_per_25
-            self.estimates[
-                i
-            ].text = (
-                f'{speed:.2f} m/s / {metrics.distance_per_stroke:.2f} m per stroke / Est. {format_duration(finish)}'
-            )
-        self._render_editor()
-        config = self.config()
-        if config != self._last_config:
-            self._last_config = config
-            self.engine.set(config.render_params())
 
 
 @ui.page('/')

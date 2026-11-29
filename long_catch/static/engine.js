@@ -754,9 +754,11 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     S.el.scene.fog = new THREE.FogExp2(CONFIG.background, 0.06);
   }
 
-  // Render at the screen's pixel density (capped at 2x), so edges stay crisp on high-DPI displays.
+  // Render at the screen's pixel density, so edges stay crisp on high-DPI displays: capped at 2x, and at 1.5x on touch
+  // screens, where the race draws two scenes and a phone's GPU is the first thing to run out.
   function sharpen(renderer) {
-    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const cap = window.matchMedia?.('(pointer: coarse)').matches ? 1.5 : 2;
+    const ratio = Math.min(cap, window.devicePixelRatio || 1);
     if (renderer.getPixelRatio() === ratio) return;
     const size = renderer.getSize(new THREE.Vector2());
     renderer.setPixelRatio(ratio);

@@ -291,6 +291,12 @@ efficient. The four presets run from most to least efficient by SWOLF.
 Waiting arms read **Holding** in the arm panel. Drills apply to Stroke studio
 only; races always swim the full stroke.
 
+### Share a stroke
+
+The address bar's fragment always describes the current setup (only what differs from the defaults, for example
+`#rate=50&catch=80&faults=flathips&rhythm=waltz`). Copy the page's link to send the stroke to someone; opening it
+restores the sliders, faults, drill and rhythm. Anything unusable in a link is ignored. Nothing is stored anywhere.
+
 ### Speed through the stroke
 
 Under **Fix first**, a chart shows the body's speed through one stroke group (two strokes for the gallop): it peaks as a
@@ -408,6 +414,7 @@ Water animation caches wave shapes, bounds ripple calculations and skips
 unchanged paused frames without reducing surface detail.
 
 `main.py` starts the app; `long_catch/model.py` owns pure maths,
-`app.py` owns settings and UI, and `swimmer.py` builds the scene.
+`app.py`, `controls.py` and `race_ui.py` own the UI, `physics.py` the speed curve and race profiles, `share.py` the link
+fragment, and `swimmer.py` builds the scene.
 The browser's `static/engine.js` animates it; `static/race.js` shares a clock
 between lanes. See [AGENTS.md](AGENTS.md) for architecture and contribution rules.
