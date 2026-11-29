@@ -314,12 +314,16 @@ The **Force arrows** switch (View card) draws what each hand pushes the body for
 Setup, distance or swimmer-count changes reset the race; lane selection and
 identical setups don't. Leaving Race pauses it. Studio remains independent.
 
-**Model limits:** steady-speed races omit dives, turns and fatigue, and effort
-does not slow a swimmer over a race. Entry angle and drills affect appearance,
-not estimated speed; breathing matters only with **Head lift**. The felt load
-changes arm timing, not estimated speed or buoyancy. Water effects, pressure and buoyancy are visual only and never
-alter results. Visual speed varies with the pulls; race progress and finish
-times use the steady-speed estimate.
+**How a race is swum.** Each swimmer dives and kicks underwater (a faster swimmer with a stronger kick carries it
+further, up to the rules' 14 m), surfaces when the streamline has slowed to their stroke speed, then swims at the
+estimated stroke speed. At each 25 m wall they spend about a second turning, then push off and kick to a breakout again.
+A swimmer working harder than about a third of an all-out effort slows slightly over the distance (at most about 7% per
+100 m at full effort). Splits for each length appear under the race board as the swimmers pass them.
+
+**Model limits:** the dive, turn and fatigue numbers are simple estimates, and effort only slows a swimmer over a race
+(not in the studio). Entry angle and drills affect appearance, not estimated speed; breathing matters only with
+**Head lift**. The felt load changes arm timing, not estimated speed or buoyancy. Water effects, pressure and buoyancy
+are visual only and never alter results. Both lanes' strokes follow the same speed curve as the studio.
 
 ### Keyboard shortcuts
 

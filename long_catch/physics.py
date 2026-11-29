@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from long_catch.model import (
     GLIDE_DECAY_S,
+    PROFILE_STEP,
     PULL_START,
     StrokeSettings,
     body_drag,
@@ -135,3 +136,92 @@ def speed_curve(
             vs.append(trace[index])
             ts.append(dur / SAMPLES)
     return SpeedCurve(tuple(xs), tuple(vs), len(durations), tuple(ts))
+
+
+# --- Races: dive, turns, free swimming and fatigue ---------------------------------------------------------------
+POOL_M = 25  # length of the pool: a wall every 25 m
+DIVE_SPEED = 2.8  # m/s as a 180 cm swimmer leaves the block and enters the water
+PUSH_SPEED = 2.0  # m/s off the wall after a turn
+UNDERWATER_S = 3.5  # seconds for a kicking streamline's speed to halve, at a mid kick and the default stroke's speed
+REFERENCE_SPEED = 0.94  # m/s of the default stroke
+ELITE_SPEED = 1.9  # m/s at which a swimmer dives and pushes off at DIVE_SPEED and PUSH_SPEED
+BREAKOUT_RATIO = 1.08  # the swimmer surfaces when the streamline has slowed to this times the swimming speed
+BREAKOUT_MAX_M = 14.0  # the rules' limit, from the start or a turn
+TURN_S = 0.9  # time the swimmer spends at the wall tucking, rotating and pushing off before any progress
+FATIGUE = 0.07  # share of speed lost over 100 m at an all-out effort
+FATIGUE_FROM = 0.35  # effort below which a swimmer does not slow over a race
+
+
+@dataclass(frozen=True, slots=True)
+class RaceProfile:
+    """One swimmer's race: distance, the speed while streamlined (0 when swimming) and the pace, every 0.1 s."""
+
+    metres: tuple[float, ...]
+    streamline: tuple[float, ...]  # m/s while diving, pushing off or rotating at the wall; 0 while swimming strokes
+    pace: tuple[float, ...]  # share of the stroke speed kept, after fatigue
+    finish: float
+    splits: tuple[float, ...]  # time at each pool length, ending with the finish
+
+    def distance_at(self, seconds: float) -> float:
+        i = min(len(self.metres) - 1, max(0.0, seconds / PROFILE_STEP))
+        lo = int(i)
+        hi = min(lo + 1, len(self.metres) - 1)
+        return self.metres[lo] + (self.metres[hi] - self.metres[lo]) * (i - lo)
+
+
+def _underwater_time_constant(settings: StrokeSettings, speed: float) -> float:
+    """Seconds for a streamline's speed to halve: a harder kick sustains it, and a faster swimmer has a better one."""
+    return UNDERWATER_S * (0.7 + 0.6 * settings.kick / 100) * (speed / REFERENCE_SPEED) ** 1.5
+
+
+@functools.cache
+def race_profile(
+    settings: StrokeSettings,
+    faults: frozenset[str],
+    rhythm: tuple[float, ...],
+    surge: tuple[float, float],
+    distance: int,
+) -> RaceProfile:
+    """The swim of ``distance`` metres from a dive: kicked underwater to a breakout, strokes, wall pushes and fatigue.
+
+    The stroke speed is the estimate's; the dive and each push-off start fast and slow down by a kicking
+    streamline's hyperbola until they match the swimming speed, as the rules allow no more than 14 m.
+    A swimmer working harder than ``FATIGUE_FROM`` loses up to ``FATIGUE`` of their speed per 100 m.
+    """
+    m = estimate_metrics(settings, faults, rhythm, surge)
+    speed, tau = m.speed, _underwater_time_constant(settings, m.speed)
+    scale = (settings.height / 180.0) ** 0.5 * (speed / ELITE_SPEED) ** 0.5
+    fatigue = FATIGUE * clamp((m.effort - FATIGUE_FROM) / (1.0 - FATIGUE_FROM), 0.0, 1.0)
+    h = PROFILE_STEP / 4.0
+    metres, stream, pace, splits = [0.0], [DIVE_SPEED * scale], [1.0], []
+    t = d = 0.0
+    mode, v0, since, start, wait, next_wall = 'under', DIVE_SPEED * scale, 0.0, 0.0, 0.0, float(POOL_M)
+    step = 0
+    while d < distance and t < 1200.0:
+        v = 0.0
+        if mode == 'under':
+            v = v0 / (1.0 + since / tau)
+            since += h
+            if v <= BREAKOUT_RATIO * speed or d - start >= BREAKOUT_MAX_M:
+                mode = 'swim'
+        elif mode == 'turn':
+            wait -= h
+            if wait <= 0.0:
+                mode, v0, since, start = 'under', PUSH_SPEED * scale, 0.0, d
+        else:
+            v = speed * (1.0 - fatigue * min(1.0, d / 100.0))
+        d += v * h
+        t += h
+        if mode == 'swim' and d >= next_wall - 1e-9 and d < distance:
+            splits.append(t)
+            d, mode, wait = next_wall, 'turn', TURN_S
+            next_wall += POOL_M
+        step += 1
+        if step % 4 == 0:
+            metres.append(min(d, float(distance)))
+            stream.append(v if mode == 'under' else 0.0)
+            pace.append(1.0 - fatigue * min(1.0, d / 100.0))
+    finish = t
+    splits.append(finish)
+    metres[-1] = float(distance)  # the last sample is the wall, not a tenth of a metre short
+    return RaceProfile(tuple(metres), tuple(stream), tuple(pace), finish, tuple(splits))

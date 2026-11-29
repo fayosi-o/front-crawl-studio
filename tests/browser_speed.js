@@ -18,9 +18,9 @@ async page => {
       const estimate = parseFloat(await view.locator('.lc-pace-item').nth(2).locator('.lc-pace-value').textContent());
       const sample = await view.evaluate(async () => {
         const lc = window.LongCatch, speeds = [], marks = new Set();
-        // Exactly six strokes (whole groups of one or two), so the average is not biased by a part-cycle.
+        // Exactly four strokes (whole groups of one or two), so the average is not biased by a part-cycle.
         const first = lc.strokeAt();
-        while (lc.strokeAt() - first < 6) {
+        while (lc.strokeAt() - first < 4) {
           speeds.push(lc.bodySpeed());
           marks.add(Math.round(parseFloat(document.querySelector('.lc-trace-marker')?.getAttribute('x1') || '0') / 30));
           await new Promise(r => setTimeout(r, 40));

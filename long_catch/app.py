@@ -1129,6 +1129,7 @@ class RaceMode:
                     'center_focus_strong', 'Reset race cameras', lambda: self.engine.call('resetCamera')
                 )
             ui.label().classes('lc-race-summary').props('aria-live=polite')
+            ui.label().classes('lc-race-splits')
 
     def _build_panel(self) -> None:
         with ui.element('div').classes('lc-panel'):
@@ -1269,10 +1270,11 @@ class RaceMode:
         self.show_estimates(view.metrics(), f'Swimmer {"B" if self.selected else "A"} estimates')
 
     def _render(self) -> None:
+        finishes = RaceConfig(tuple(self.swimmers), self.distance).finish_times()  # both lanes, even in solo
         for i, view in enumerate(self.swimmers):
             self.names[i].text = matching_preset(view.settings) or 'Custom'
             metrics = view.metrics()
-            finish = metrics.seconds_per_25 * self.distance / 25
+            finish = finishes[i]
             speed = 25 / metrics.seconds_per_25
             self.estimates[
                 i

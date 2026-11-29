@@ -15,6 +15,20 @@ window.LongCatchRace = (() => {
   const endTime = () => Math.max(...R.config.lanes.map(lane => lane.finishTime));
   const finished = () => R.elapsed >= endTime();
 
+  // Distance swum by ``seconds``: the model's race profile (dive, strokes, wall pushes, fatigue), sampled every step.
+  function distanceAt(lane, seconds) {
+    const {step, metres} = lane.profile, i = Math.min(metres.length - 1, Math.max(0, seconds / step)), lo = Math.floor(i);
+    const hi = Math.min(lo + 1, metres.length - 1);
+    return metres[lo] + (metres[hi] - metres[lo]) * (i - lo);
+  }
+
+  // Tell each lane's engine whether the swimmer is streamlined (under water off the block or a wall) and how much
+  // of their stroke pace is left after fatigue; the engine holds the arms out in front and sets the speed.
+  function pose(lane, i, seconds) {
+    const {step, streamline, pace} = lane.profile, k = Math.min(streamline.length - 1, Math.max(0, Math.round(seconds / step)));
+    R.engines[i].setRace(streamline[k], pace[k]);
+  }
+
   function drawHud() {
     const lanes = R.config.lanes, done = finished();
     const status = !R.ready ? 'Loading lanes' : done ? 'Finished' : R.running ? 'Racing' : R.elapsed ? 'Paused' : 'Ready';
@@ -30,7 +44,7 @@ window.LongCatchRace = (() => {
     lanes.forEach((lane, i) => {
       const key = i ? 'b' : 'a', time = Math.min(R.elapsed, lane.finishTime);
       const arrived = R.elapsed >= lane.finishTime;
-      const metres = arrived ? R.config.distance : Math.min(R.config.distance, time * lane.params.speed);
+      const metres = arrived ? R.config.distance : distanceAt(lane, time);
       const percent = 100 * metres / R.config.distance;
       const track = node(`.lc-race-track-${key}`);
       track.setAttribute('aria-valuenow', metres.toFixed(2));
@@ -42,6 +56,10 @@ window.LongCatchRace = (() => {
       const result = arrived ? (lanes.length === 1 ? 'Finished' : tied ? 'Tie' : lane.finishTime === best ? '1st' : '2nd') : '';
       text(`.lc-race-place-${key}`, result);
     });
+    text('.lc-race-splits', lanes.map((lane, i) => {
+      const done = lane.profile.splits.filter(t => t <= R.elapsed + 1e-9);
+      return done.length ? `${i ? 'B' : 'A'}: ${done.map(t => t.toFixed(1)).join(' / ')} s` : '';
+    }).filter(Boolean).join('\n'));
     let summary = 'Same start. Independent strokes. Follow cameras keep both swimmers in view.';
     if (done) {
       if (lanes.length === 1) summary = `Swimmer A finished ${R.config.distance} m in ${duration(best)}.`;
@@ -51,7 +69,7 @@ window.LongCatchRace = (() => {
           : `Swimmer ${lanes[0].finishTime < lanes[1].finishTime ? 'A' : 'B'} wins by ${duration(gap)}.`;
       }
     } else if (R.elapsed > 0 && lanes.length === 2) {
-      const positions = lanes.map(lane => Math.min(R.config.distance, R.elapsed * lane.params.speed));
+      const positions = lanes.map(lane => distanceAt(lane, R.elapsed));
       const gap = Math.abs(positions[0] - positions[1]);
       summary = gap < 0.05 ? 'Level: both swimmers are together.'
         : `Swimmer ${positions[0] > positions[1] ? 'A' : 'B'} leads by ${gap.toFixed(1)} m.`;
@@ -61,7 +79,7 @@ window.LongCatchRace = (() => {
 
   function reset() {
     R.elapsed = 0; R.running = false; R.last = null;
-    R.engines.forEach(engine => engine.reset());
+    R.engines.forEach(engine => { engine.setRace(0, 1); engine.reset(); });
     drawHud();
   }
 
@@ -78,6 +96,7 @@ window.LongCatchRace = (() => {
     if (R.running) {
       const next = Math.min(endTime(), R.elapsed + dt * R.speed);
       R.config.lanes.forEach((lane, i) => {
+        pose(lane, i, Math.min(R.elapsed, lane.finishTime));
         R.engines[i].advance(Math.min(next, lane.finishTime) - Math.min(R.elapsed, lane.finishTime));
       });
       R.elapsed = next;

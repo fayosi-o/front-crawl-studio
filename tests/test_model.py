@@ -485,17 +485,36 @@ def test_felt_load_is_a_sensation_only():
 
 
 @pytest.mark.parametrize('distance', [25, 100])
-def test_race_finish_matches_distance_and_existing_estimates(distance):
+def test_race_finish_reaches_the_distance_and_stays_near_the_steady_estimate(distance):
     swimmers = (
         ViewState(settings=StrokeSettings(glide=100)),
         ViewState(settings=PRESETS['Short slipping'], faults=frozenset({'sinking'})),
     )
     race = RaceConfig(swimmers, distance)
     for view, lane, finish in zip(swimmers, race.render_params()['lanes'], race.finish_times(), strict=True):
-        assert finish == pytest.approx(view.metrics().seconds_per_25 * distance / 25)
-        assert lane['params']['speed'] * lane['finishTime'] == pytest.approx(distance)
+        steady = view.metrics().seconds_per_25 * distance / 25
+        # The dive and wall pushes buy time, the turns and fatigue spend it: the race stays within a few percent.
+        assert finish == pytest.approx(steady, rel=0.12)
+        assert lane['finishTime'] == finish
+        assert lane['profile']['metres'][-1] == distance
+        assert lane['profile']['splits'][-1] == pytest.approx(finish)
         assert lane['params'] == view.render_params()
     assert race.finish_times()[0] < race.finish_times()[1]
+
+
+def test_a_race_has_a_split_at_every_length_and_a_streamlined_start():
+    race = RaceConfig((ViewState(),), 100)
+    profile = race.render_params()['lanes'][0]['profile']
+    assert len(profile['splits']) == 4
+    assert profile['splits'] == sorted(profile['splits'])
+    assert profile['streamline'][0] > 0 and profile['streamline'][-1] == 0
+    assert profile['pace'][0] == 1.0
+
+
+def test_a_harder_effort_slows_more_over_a_long_race():
+    easy = RaceConfig((ViewState(settings=StrokeSettings(rate=34)),), 100).profiles()[0]
+    hard = RaceConfig((ViewState(settings=StrokeSettings(rate=66, kick=100)),), 100).profiles()[0]
+    assert easy.pace[-1] > hard.pace[-1]
 
 
 def test_solo_race_and_equal_setups():

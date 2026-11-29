@@ -22,6 +22,7 @@ PLAYBACK_SPEEDS: tuple[float, ...] = (0.25, 0.5, 1.0)
 TRAIL_SECONDS = (0.5, 5.0)  # min and max ghost-trail length
 RACE_DISTANCES = (25, 50, 100)
 RACE_PLAYBACK_SPEEDS = (1.0, 2.0, 4.0)
+PROFILE_STEP = 0.1  # seconds between samples of a race profile (see physics.race_profile)
 
 # Hold quality at or above this reads as "holding water" in the UI.
 HOLDING_THRESHOLD = 0.7
@@ -1267,16 +1268,34 @@ class RaceConfig:
         if not 1 <= len(self.swimmers) <= 2:
             raise ValueError('a race needs one or two swimmers')
 
+    def profiles(self) -> tuple:
+        """Each swimmer's race (dive, strokes, wall pushes, fatigue): see ``physics.race_profile``."""
+        from long_catch.physics import race_profile  # physics builds on this module, so import it here
+
+        return tuple(
+            race_profile(v.settings, v.faults, v.rhythm_times(), v.surge(), self.distance) for v in self.swimmers
+        )
+
     def finish_times(self) -> tuple[float, ...]:
-        """Exact estimated finish seconds, including each swimmer's stroke faults."""
-        return tuple(v.metrics().seconds_per_25 * self.distance / 25 for v in self.swimmers)
+        """Estimated finish seconds, including each swimmer's stroke faults, dive, turns and fatigue."""
+        return tuple(p.finish for p in self.profiles())
 
     def render_params(self) -> dict:
         """Immutable race inputs; the browser owns elapsed time, not the settings."""
         return {
             'distance': self.distance,
             'lanes': [
-                {'params': v.render_params(), 'finishTime': finish}
-                for v, finish in zip(self.swimmers, self.finish_times(), strict=True)
+                {
+                    'params': v.render_params(),
+                    'finishTime': p.finish,
+                    'profile': {
+                        'step': PROFILE_STEP,
+                        'metres': [round(x, 3) for x in p.metres],
+                        'streamline': [round(x, 3) for x in p.streamline],
+                        'pace': [round(x, 4) for x in p.pace],
+                        'splits': [round(x, 3) for x in p.splits],
+                    },
+                }
+                for v, p in zip(self.swimmers, self.profiles(), strict=True)
             ],
         }

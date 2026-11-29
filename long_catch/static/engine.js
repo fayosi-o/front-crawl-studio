@@ -288,6 +288,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   // HOLD + 1 wraps back to HOLD.
   const HOLD = 0.10;
   function drillArms(p, P) {
+    if (S.raceStream > 0) return [HOLD, true, HOLD, true];  // streamlined off the block or a wall
     if (P.drill === 'catchup') {
       const one = q => (q < 0.5 ? [wrap(HOLD + 2 * q), false] : [HOLD, true]);
       return [...one(p), ...one(wrap(p + 0.5))];
@@ -1636,7 +1637,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const curveSpeed = curved ? curveAt(P.speedCurve, 2 * (S.rtotal ?? S.cycles + S.phase), (P.rhythm || [1]).length || 1) : 0;
     for (let i = 0; i < steps; i++) {
       s.load += (Math.max(0, forward) - s.load) * (1 - Math.exp(-h * P.rate / 240));
-      if (curved) s.speed = curveSpeed;  // the model's speed through the stroke (physics.speed_curve)
+      if (S.raceStream > 0) s.speed = S.raceStream;  // a dive or push-off from the race profile
+      else if (curved) s.speed = curveSpeed * (S.racePace || 1);  // the model's speed through the stroke
       else {
         const drag = 0.6 * Math.max(0.015, s.load) * dragShape / Math.max(0.04, P.speed ** 2);
         const kickThrust = 0.16 * Math.max(0.015, s.load) * Math.tanh(kickDrive / 0.12);
@@ -2167,6 +2169,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       }
     },
     // The swimmer's current speed in m/s and position in the repeating stroke group (read-only, for the checks).
+    // Race hooks: stream > 0 holds the swimmer streamlined (arms out front) at that speed in m/s; pace scales the stroke speed.
+    setRace(stream, pace) { S.raceStream = stream || 0; S.racePace = pace || 1; },
     bodySpeed() { return S.m?.motion?.speed ?? S.params?.speed ?? 0; },
     strokeAt() { return 2 * (S.rtotal ?? S.cycles + S.phase); },
     set(params) {

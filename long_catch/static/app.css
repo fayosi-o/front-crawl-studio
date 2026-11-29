@@ -454,3 +454,4 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
 .lc-trace .mean { stroke: rgba(231, 240, 234, 0.45); stroke-width: 0.6; stroke-dasharray: 4 3; }
 .lc-trace .lc-trace-marker { stroke: #fff; stroke-width: 1.2; }
 .lc-trace-text { font-size: 0.7rem; color: var(--lc-muted); margin-top: 6px; line-height: 1.4; }
+.lc-race-splits { font-size: 0.72rem; color: var(--lc-muted); line-height: 1.5; margin-top: 6px; white-space: pre-line; }

@@ -19,6 +19,10 @@ These instructions are platform-neutral. Windows notes are at the end;
   thrust so the time-weighted average equals `estimate_metrics`' speed. `render_params` sends it as `speedCurve`; in the
   Full and Fist drills `moveThroughWater` plays it back as the body's speed (other drills keep the hand-force response),
   and the studio draws it as the speed chart under Fix first. Change the numbers in the model, never in the engine.
+  `physics.race_profile` adds the race: a kicked dive and wall push-offs (hyperbolic decay to the swimming speed,
+  14 m limit), a turn cost at each 25 m, and fatigue from effort. `RaceConfig` sends each lane a `profile` sampled every
+  0.1 s; `race.js` reads distance, the streamline speed and the fatigue pace from it and tells each lane's engine through
+  `setRace` (arms held out front while streamlined). Finish times, splits and the lane "Est." all come from the profile.
   `tests/browser_speed.js` checks the engine's average speed against the estimate for every rhythm.
 - `long_catch/static/engine.js` owns the live cycle phase and every per-frame
   pose. Python sends settings via `BrowserEngine` (`engine.py`); the browser
