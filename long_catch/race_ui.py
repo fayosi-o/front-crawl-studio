@@ -80,6 +80,9 @@ class RaceMode:
                             )
                             self.names.append(ui.label().classes('lc-race-setup-name'))
                             self.estimates.append(ui.label().classes('lc-race-est'))
+                            ui.label().classes(f'lc-race-gap lc-race-gap-{key}')
+                        # race.js flashes each split here as the swimmer touches a wall
+                        ui.label().classes(f'lc-race-toast lc-race-toast-{key}').props('hidden aria-live=polite')
                         scene = ui.scene(
                             width=600,
                             height=550,

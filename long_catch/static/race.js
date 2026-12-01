@@ -1,6 +1,6 @@
 // One race clock drives independent instances of the studio's swimmer engine.
 window.LongCatchRace = (() => {
-  const R = {dots: [], engines: [], config: null, elapsed: 0, speed: 1, running: false, active: false, last: null, ready: false};
+  const R = {dots: [], wakes: [], toast: [], colors: [], engines: [], config: null, elapsed: 0, speed: 1, running: false, active: false, last: null, ready: false};
   const nodes = {};
   const node = selector => nodes[selector] || (nodes[selector] = document.querySelector(`.lc-race ${selector}`));
   const text = (selector, value) => {
@@ -29,32 +29,56 @@ window.LongCatchRace = (() => {
   const LANE_KEYS = ['a', 'b'];
   const shown = {splits: '', finish: ''};
 
-  // Pool strip: wall to wall, a tick every 5 m, a turn mark at each wall, a dot per swimmer (moved by drawHud).
+  // Pool strip: one row per length, wall to wall with a tick every 5 m. Each swimmer's dot goes out along one
+  // row and back along the next, and the water already swum is shaded, so turns and lengths left read at a glance.
+  const ROW = 11;
   function buildPool() {
-    const total = R.config.distance;
-    R.dots = [];
+    const total = R.config.distance, lengths = Math.ceil(total / POOL);
+    R.dots = []; R.wakes = [];
     LANE_KEYS.forEach((key, i) => {
       const track = node(`.lc-race-track-${key}`);
       if (!track) return;
-      node(`.lc-race-track-${key}`).replaceChildren();
-      const svg = svgEl('svg', {width: '100%', height: 26, 'aria-hidden': 'true', class: 'lc-pool'}, track);
-      svgEl('rect', {x: 0, y: 5, width: '100%', height: 16, rx: 3, class: 'lc-pool-water'}, svg);
-      for (let m = 0; m <= total; m += 5) {
-        const wall = m % POOL === 0, x = `${100 * m / total}%`;
-        svgEl('line', {x1: x, x2: x, y1: wall ? 3 : 5, y2: wall ? 23 : 9, class: wall ? 'lc-pool-wall' : 'lc-pool-tick'}, svg);
+      track.replaceChildren();
+      const height = lengths * ROW + 3;
+      track.style.height = `${height}px`;
+      const svg = svgEl('svg', {width: '100%', height, 'aria-hidden': 'true', class: 'lc-pool'}, track);
+      R.wakes[i] = [];
+      for (let k = 0; k < lengths; k++) {
+        const y = 2 + k * ROW;
+        svgEl('rect', {x: 0, y, width: '100%', height: ROW - 3, rx: 2, class: 'lc-pool-water'}, svg);
+        R.wakes[i][k] = svgEl('rect', {x: 0, y, width: 0, height: ROW - 3, rx: 2, class: `lc-pool-wake lc-pool-wake-${key}`}, svg);
+        for (let m = 0; m <= POOL; m += 5) {
+          const wall = m % POOL === 0, x = `${100 * m / POOL}%`;
+          svgEl('line', {x1: x, x2: x, y1: wall ? y - 1 : y, y2: wall ? y + ROW - 2 : y + 2, class: wall ? 'lc-pool-wall' : 'lc-pool-tick'}, svg);
+        }
       }
-      R.dots[i] = svgEl('circle', {cx: '0%', cy: 13, r: 6, class: `lc-pool-dot lc-pool-dot-${key}`}, svg);
+      R.dots[i] = svgEl('circle', {cx: '0%', cy: 2 + (ROW - 3) / 2, r: 5, class: `lc-pool-dot lc-pool-dot-${key}`}, svg);
     });
     const axis = node('.lc-race-axis');
     if (axis) {
       axis.replaceChildren();
       const svg = svgEl('svg', {width: '100%', height: 14, 'aria-hidden': 'true'}, axis);
-      for (let m = 0; m <= total; m += POOL) {
-        const t = svgEl('text', {x: `${100 * m / total}%`, y: 11, 'text-anchor': m === 0 ? 'start' : m === total ? 'end' : 'middle'}, svg);
-        t.textContent = `${m} m`;
-      }
+      const ends = total > POOL ? ['Start wall', 'Turn wall'] : ['0 m', `${POOL} m`];
+      ends.forEach((label, i) => {
+        svgEl('text', {x: i ? '100%' : '0%', y: 11, 'text-anchor': i ? 'end' : 'start'}, svg).textContent = label;
+      });
     }
     shown.splits = shown.finish = '';
+  }
+
+  // The dot on its length's row (out on even rows, back on odd ones), with the swum water shaded behind it.
+  function placeDot(i, metres) {
+    const wakes = R.wakes[i], dot = R.dots[i];
+    if (!wakes || !dot) return;
+    const k = Math.min(wakes.length - 1, Math.max(0, Math.ceil(metres / POOL) - 1));
+    const frac = Math.min(1, Math.max(0, (metres - k * POOL) / POOL)), out = k % 2 === 0;
+    dot.setAttribute('cx', `${100 * (out ? frac : 1 - frac)}%`);
+    dot.setAttribute('cy', 2 + k * ROW + (ROW - 3) / 2);
+    wakes.forEach((rect, j) => {
+      const w = j < k ? 1 : j === k ? frac : 0, left = j % 2 === 0 ? 0 : 1 - w;
+      rect.setAttribute('x', `${100 * left}%`);
+      rect.setAttribute('width', `${100 * w}%`);
+    });
   }
 
   // Splits: one row per length, a column per swimmer and the gap; the faster time is highlighted once both are in.
@@ -145,11 +169,11 @@ window.LongCatchRace = (() => {
       const key = i ? 'b' : 'a', time = Math.min(R.elapsed, lane.finishTime);
       const arrived = R.elapsed >= lane.finishTime;
       const metres = arrived ? R.config.distance : distanceAt(lane, time);
-      const percent = 100 * metres / R.config.distance;
       const track = node(`.lc-race-track-${key}`);
       track.setAttribute('aria-valuenow', metres.toFixed(2));
       track.setAttribute('aria-valuemax', R.config.distance);
-      if (R.dots[i]) R.dots[i].setAttribute('cx', `${percent}%`);
+      placeDot(i, metres);
+      showToast(lanes, i);
       text(`.lc-race-metres-${key}`, `${metres.toFixed(1)} / ${R.config.distance} m`);
       text(`.lc-race-time-${key}`, duration(time));
       const tied = lanes.length === 2 && Math.abs(lanes[0].finishTime - lanes[1].finishTime) < 0.005;
@@ -167,9 +191,62 @@ window.LongCatchRace = (() => {
         : `${positions[0] > positions[1] ? 'A' : 'B'} leads by ${gap.toFixed(1)} m`;
     }
     text('.lc-race-summary', summary);
+    lanes.forEach((lane, i) => {
+      let gapText = '';
+      if (lanes.length === 2 && R.elapsed > 0 && !done) {
+        const other = LANE_KEYS[1 - i].toUpperCase(), gap = laneMetres(lanes[1 - i]) - laneMetres(lane);
+        gapText = Math.abs(gap) < 0.05 ? `level with ${other}` : `${other} ${Math.abs(gap).toFixed(1)} m ${gap > 0 ? 'ahead' : 'behind'}`;
+      }
+      text(`.lc-race-gap-${LANE_KEYS[i]}`, gapText);
+    });
+  }
+
+  const laneMetres = lane => (R.elapsed >= lane.finishTime ? R.config.distance : distanceAt(lane, R.elapsed));
+
+  // Where the pool wall is, in metres ahead of the head (negative: behind), or null when it is out of sight.
+  // At a turn the wall stays at the head while the swimmer tucks, then ends up at the feet for the push-off.
+  const FLIP = 1.8;  // head to feet in a streamline
+  function wallAhead(lane, metres) {
+    const {splits, turnS = 0.9} = lane.profile, t = Math.min(R.elapsed, lane.finishTime);
+    for (let k = 0; k < splits.length - 1; k++) {
+      if (t >= splits[k] && t < splits[k] + turnS) return -FLIP * (t - splits[k]) / turnS;
+    }
+    const last = Math.floor(metres / POOL + 1e-6) * POOL;
+    const ahead = Math.min(last + POOL, R.config.distance) - metres, since = metres - last;
+    return ahead < 6 ? ahead : since < 6 ? -FLIP - since : null;
+  }
+
+  // Each lane shows its wall and, in a two-lane race, the other swimmer as a line across the water.
+  function placeMarks() {
+    const lanes = R.config.lanes, metres = lanes.map(laneMetres);
+    lanes.forEach((lane, i) => {
+      R.engines[i].setWall(wallAhead(lane, metres[i]));
+      R.engines[i].setRival(lanes.length === 2 ? metres[1 - i] - metres[i] : null, R.colors[1 - i]);
+    });
+  }
+
+  // A split flashes over the lane for a moment as the swimmer touches a wall, with the gap to the other swimmer.
+  function showToast(lanes, i) {
+    const el = node(`.lc-race-toast-${LANE_KEYS[i]}`), state = R.toast[i] || (R.toast[i] = {n: 0, until: 0});
+    if (!el) return;
+    const splits = lanes[i].profile.splits, n = splits.filter(t => t <= R.elapsed + 1e-9).length;
+    const now = performance.now();
+    if (n > state.n) {
+      let label = `${Math.min(R.config.distance, n * POOL)} m · ${splits[n - 1].toFixed(2)}`;
+      if (lanes.length === 2) {
+        const other = lanes[1 - i].profile.splits[n - 1];
+        label += other > R.elapsed + 1e-9 ? ' · first to the wall'
+          : Math.abs(splits[n - 1] - other) < 0.005 ? ' · level' : ` · +${(splits[n - 1] - other).toFixed(2)}`;
+      }
+      el.textContent = label;
+      state.until = now + 1800;
+    }
+    state.n = n;
+    el.hidden = now > state.until;
   }
 
   function reset() {
+    R.toast = [];
     R.elapsed = 0; R.running = false; R.last = null;
     R.engines.forEach(engine => { engine.setRace(0, 1); engine.reset(); });
     drawHud();
@@ -194,6 +271,7 @@ window.LongCatchRace = (() => {
       R.elapsed = next;
       if (finished()) R.running = false;
     }
+    placeMarks();
     drawHud();
   }
 
@@ -216,6 +294,8 @@ window.LongCatchRace = (() => {
   return {
     start(scenes, config) {
       if (R.engines.length) return;
+      const css = getComputedStyle(document.documentElement);
+      R.colors = ['--lc-hold', '--lc-patch'].map(name => css.getPropertyValue(name).trim());
       R.engines = scenes.map((scene, i) => {
         const engine = window.createLongCatchEngine({root: `.lc-race-lane-${i ? 'b' : 'a'}`, externalClock: true});
         engine.start(scene.id, scene.ids, config.lanes[i]?.params || config.lanes[0].params);

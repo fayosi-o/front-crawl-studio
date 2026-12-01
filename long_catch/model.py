@@ -1282,6 +1282,8 @@ class RaceConfig:
 
     def render_params(self) -> dict:
         """Immutable race inputs; the browser owns elapsed time, not the settings."""
+        from long_catch.physics import TURN_S  # physics builds on this module, so import it here
+
         return {
             'distance': self.distance,
             'lanes': [
@@ -1294,6 +1296,7 @@ class RaceConfig:
                         'streamline': [round(x, 3) for x in p.streamline],
                         'pace': [round(x, 4) for x in p.pace],
                         'splits': [round(x, 3) for x in p.splits],
+                        'turnS': TURN_S,
                     },
                     'breakdown': {
                         'start': round(p.start_s, 3),

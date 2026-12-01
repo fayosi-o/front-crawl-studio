@@ -350,9 +350,19 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
 .lc-lane-b { color: var(--lc-patch); }
 .lc-race-setup-name { font-size: 0.82rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .lc-race-board { flex: none; padding: 14px 20px 12px; background: var(--lc-panel); }
-.lc-race-result { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.lc-race-result { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
 .lc-race-result > .lc-lane-tag { width: 18px; }
 .lc-race-track { flex: 1; min-width: 0; height: 26px; margin: 0 6px; }
+.lc-pool-wake-a { fill: var(--lc-hold); opacity: 0.3; }
+.lc-pool-wake-b { fill: var(--lc-patch); opacity: 0.3; }
+.lc-race-gap:empty { display: none; }
+.lc-race-gap { color: var(--lc-muted); font-variant-numeric: tabular-nums; }
+.lc-race-toast {
+  position: absolute; left: 50%; top: 44px; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  padding: 4px 10px; border-radius: 4px; background: rgba(7, 19, 26, 0.86); border: 1px solid rgba(231, 240, 234, 0.18);
+  color: var(--lc-text); font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.lc-race-toast[hidden] { display: none; }
 .lc-pool { display: block; overflow: visible; }
 .lc-pool-water { fill: #162f39; }
 .lc-pool-tick { stroke: rgba(231, 240, 234, 0.22); stroke-width: 1; }

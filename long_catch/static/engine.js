@@ -2173,6 +2173,46 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
 
   const faultFlags = params => Object.fromEntries((params.faults || []).map(key => [key, true]));
 
+  // ---- race marks: the rival's line across the lane and the pool wall, placed by race.js ----------------
+  const HEAD_X = 0.45;  // the head's reach ahead of the body origin: race distances are measured here
+  const MARK_RANGE = 4.2;  // beyond this the lane ropes fade out, so a mark is hidden rather than drawn
+  function raceMarks() {
+    const m = S.m;
+    if (!m || !m.pool || !THREE) return null;
+    if (m.marks) return m.marks;
+    const group = new THREE.Group();
+    group.name = 'lc-race-marks';
+    // Rival: a bright line on the surface across the lane and a faint sheet below it, like a TV record line.
+    const rival = new THREE.Group();
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false });
+    const line = new THREE.Mesh(new THREE.BoxGeometry(0.035, 2.4, 0.012), lineMat);
+    line.position.z = 0.012;
+    line.renderOrder = 12;
+    const sheetMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.4), sheetMat);
+    sheet.rotation.y = Math.PI / 2;
+    sheet.position.z = -0.55;
+    sheet.renderOrder = 3;
+    rival.add(line, sheet);
+    rival.visible = false;
+    // Wall: tiled end wall from the floor to just above the surface, with a dark touch pad on its face.
+    const wall = new THREE.Group();
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.6, -FLOOR_Z + 0.3),
+      new THREE.MeshLambertMaterial({ color: 0x8fb0b8, emissive: 0x16262c }));
+    block.position.set(0.2, 0, (FLOOR_Z + 0.3) / 2);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.2, 0.9),
+      new THREE.MeshLambertMaterial({ color: 0x14232b }));
+    pad.position.set(-0.015, 0, -0.25);
+    wall.add(block, pad);
+    wall.visible = false;
+    group.add(rival, wall);
+    S.el.scene.add(group);
+    m.marks = { rival, wall, lineMat, sheetMat, color: null };
+    return m.marks;
+  }
+
   // ---- public API (called from Python via BrowserEngine) ----------------------
   return {
     start(sceneId, ids, params) {
@@ -2188,6 +2228,23 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // The swimmer's current speed in m/s and position in the repeating stroke group (read-only, for the checks).
     // Race hooks: stream > 0 holds the swimmer streamlined (arms out front) at that speed in m/s; pace scales the stroke speed.
     setRace(stream, pace) { S.raceStream = stream || 0; S.racePace = pace || 1; },
+    // Race marks: the rival's distance ahead of this swimmer's head in metres (null hides it) and its colour.
+    setRival(gap, color) {
+      const k = raceMarks();
+      if (!k) return;
+      const x = gap === null ? null : HEAD_X + gap;
+      k.rival.visible = x !== null && Math.abs(x) < MARK_RANGE;
+      if (k.rival.visible) k.rival.position.x = x;
+      if (color && color !== k.color) { k.color = color; k.lineMat.color.set(color); k.sheetMat.color.set(color); }
+    },
+    // The pool wall's face, in metres ahead of the head (negative: behind); null hides it.
+    setWall(ahead) {
+      const k = raceMarks();
+      if (!k) return;
+      const x = ahead === null ? null : HEAD_X + ahead;
+      k.wall.visible = x !== null && Math.abs(x) < MARK_RANGE + 1;
+      if (k.wall.visible) k.wall.position.x = x;
+    },
     bodySpeed() { return S.m?.motion?.speed ?? S.params?.speed ?? 0; },
     strokeAt() { return 2 * (S.rtotal ?? S.cycles + S.phase); },
     set(params) {
