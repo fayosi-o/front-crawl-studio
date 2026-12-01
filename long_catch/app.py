@@ -356,6 +356,13 @@ class LongCatchPage:
                 "Slows the stroke through each hand's catch and early pull, zooms in on the catching arm and "
                 'shows the forearm against vertical: teal when the elbow stays high, red as it drops.'
             )
+            turns = ui.switch(
+                'Flip turns', value=self.view.turns, on_change=lambda e: self.set_switch('turns', e.value)
+            )
+            turns.classes('lc-turns-toggle').tooltip(
+                'A pool wall every 25 m: the swimmer tucks, somersaults, plants the feet and pushes off on the back, '
+                'rolling to face down in the streamline.'
+            )
             anchor = ui.switch('Anchor', value=self.view.anchor, on_change=lambda e: self.set_switch('anchor', e.value))
             anchor.classes('lc-anchor-toggle').tooltip(
                 'A pin fixed in the water where each hand catches, with a line to the hand. A held catch keeps '

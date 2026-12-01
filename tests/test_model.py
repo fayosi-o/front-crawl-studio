@@ -257,6 +257,9 @@ def test_pull_shape_keeps_the_hold_in_the_power_diamond():
     assert ViewState(anchor_keep=True).render_params()['anchorKeep'] is True
     assert ViewState().render_params()['anchorKeep'] is False
     assert ViewState(catch_focus=True).render_params()['catchFocus'] is True
+    turns = ViewState(turns=True).render_params()
+    assert turns['turns'] is True and turns['turnS'] > 0
+    assert ViewState().render_params()['turns'] is False
     assert ViewState().render_params()['catchFocus'] is False
 
 

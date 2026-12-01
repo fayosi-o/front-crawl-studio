@@ -162,6 +162,15 @@ async page => {
       run({}, 60, 2);
       const phase = engine.step(0);
       assert(Math.abs(phase - 2 / (120 / params.rate)) < 1e-8, 'Water reaction changed the stroke clock');
+      // Flip turn: on the back mid-turn, then the normal pose again, and the stroke clock waits through it.
+      const tilt = u => {
+        engine.setTurn(u, 0.3); engine.advance(0);
+        return body.position.clone().set(0, 0, 1).applyQuaternion(body.quaternion).z;
+      };
+      assert(tilt(0) > 0.99 && tilt(0.5) < -0.9, 'Flip turn does not put the swimmer on the back');
+      assert(tilt(1) > 0.99, 'Flip turn does not end in the normal pose');
+      engine.setTurn(null); engine.advance(0);
+      assert(Math.abs(engine.step(0) - phase) < 1e-9, 'Flip turn moved the stroke clock');
       const kickSummary = kicks.map(({beats, still, moderate, strong, knees}) => ({
         beats, distances: [still.distance, moderate.distance, strong.distance, knees.distance],
         balanceChange: strong.meanHeight - still.meanHeight,

@@ -990,11 +990,23 @@ class ViewState:
     anchor: bool = False
     anchor_keep: bool = False  # leave each stroke's pin in the water as the body swims past
     catch_focus: bool = False
+    turns: bool = False  # a pool wall every 25 m and a flip turn at each
     drill: DrillName = 'off'
     rhythm: RhythmName = 'even'
 
     def __post_init__(self) -> None:
-        for name in ('playing', 'split', 'pressure', 'flow', 'chain', 'forces', 'anchor', 'anchor_keep', 'catch_focus'):
+        for name in (
+            'playing',
+            'split',
+            'pressure',
+            'flow',
+            'chain',
+            'forces',
+            'anchor',
+            'anchor_keep',
+            'catch_focus',
+            'turns',
+        ):
             if not isinstance(getattr(self, name), bool):
                 raise ValueError(f'{name} must be true or false')
         if self.drill not in DRILLS:
@@ -1071,7 +1083,7 @@ class ViewState:
         self, metrics: Metrics | None = None
     ) -> dict[str, int | float | str | bool | list[str] | list[float] | list[dict[str, float]]]:
         """Parameters for the browser animation loop (fractions, not percentages)."""
-        from long_catch.physics import speed_curve  # physics builds on this module, so import it here
+        from long_catch.physics import TURN_S, speed_curve  # physics builds on this module, so import it here
 
         s = self.settings
         m = metrics if metrics is not None else self.metrics()
@@ -1125,6 +1137,8 @@ class ViewState:
             'anchor': self.anchor,
             'anchorKeep': self.anchor_keep,
             'catchFocus': self.catch_focus,
+            'turns': self.turns,
+            'turnS': TURN_S,
             'speed': speed,  # metres per second, averaged over the cycle
             # Body speed through one group of strokes (physics.speed_curve), played back in the full stroke.
             'speedCurve': [round(v, 4) for v in curve.v],

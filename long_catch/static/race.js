@@ -151,6 +151,22 @@ window.LongCatchRace = (() => {
   function pose(lane, i, seconds) {
     const {step, streamline, pace} = lane.profile, k = Math.min(streamline.length - 1, Math.max(0, Math.round(seconds / step)));
     R.engines[i].setRace(streamline[k], pace[k]);
+    const turn = turnAt(lane, seconds);
+    R.engines[i].setTurn(turn ? turn.u : null, turn?.ahead);
+  }
+
+  // A flip turn at each wall but the last: it starts TURN_LEAD seconds before the touch and ends as the swimmer
+  // leaves the wall. Returns its progress (0 to 1) and how far the wall was as it started, or null.
+  const TURN_LEAD = 0.35;
+  function turnAt(lane, seconds) {
+    const {splits, turnS = 0.9} = lane.profile;
+    for (let k = 0; k < splits.length - 1; k++) {
+      const from = splits[k] - TURN_LEAD;
+      if (seconds >= from && seconds < splits[k] + turnS) {
+        return {u: (seconds - from) / (TURN_LEAD + turnS), ahead: (k + 1) * POOL - distanceAt(lane, from)};
+      }
+    }
+    return null;
   }
 
   function drawHud() {
@@ -204,7 +220,7 @@ window.LongCatchRace = (() => {
   const laneMetres = lane => (R.elapsed >= lane.finishTime ? R.config.distance : distanceAt(lane, R.elapsed));
 
   // Where the pool wall is, in metres ahead of the head (negative: behind), or null when it is out of sight.
-  // At a turn the wall stays at the head while the swimmer tucks, then ends up at the feet for the push-off.
+  // Through a flip turn the engine places the wall itself (setTurn); after it the wall is at the feet for the push-off.
   const FLIP = 1.8;  // head to feet in a streamline
   function wallAhead(lane, metres) {
     const {splits, turnS = 0.9} = lane.profile, t = Math.min(R.elapsed, lane.finishTime);

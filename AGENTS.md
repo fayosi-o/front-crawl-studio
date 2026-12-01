@@ -26,6 +26,11 @@ These instructions are platform-neutral. Windows notes are at the end;
   14 m limit), a turn cost at each 25 m, and fatigue from effort. `RaceConfig` sends each lane a `profile` sampled every
   0.1 s; `race.js` reads distance, the streamline speed and the fatigue pace from it and tells each lane's engine through
   `setRace` (arms held out front while streamlined). Finish times, splits and the lane "Est." all come from the profile.
+  At each wall `race.js` also runs a flip turn through `setTurn(u)` (from `TURN_LEAD` before the touch to the end of
+  `turnS`); the engine's `turnPose` tumbles the body about its hips, swings the tucked ball and the wall round together
+  (pitch, yaw and roll of half a turn each make the normal pose again) and pushes off on the back into the streamline.
+  It is visual only and holds the stroke clock. The studio's **Flip turns** switch (`ViewState.turns`) runs the same
+  turn every 25 m from the engine's own distance (`studioTurns`).
   `tests/browser_speed.js` checks the engine's average speed against the estimate for every rhythm.
 - `long_catch/static/engine.js` owns the live cycle phase and every per-frame
   pose. Python sends settings via `BrowserEngine` (`engine.py`); the browser

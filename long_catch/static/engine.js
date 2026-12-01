@@ -288,7 +288,18 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   // HOLD + 1 wraps back to HOLD.
   const HOLD = 0.10;
   function drillArms(p, P) {
+    if (S.turnArms) return S.turnArms;  // a flip turn sets both arms itself (turnArmsAt)
     if (S.raceStream > 0) return [HOLD, true, HOLD, true];  // streamlined off the block or a wall
+    const arms = strokeArms(p, P), b = S.armsBlend;
+    // Out of a streamline each arm runs forward from HOLD to where the stroke clock has it, instead of jumping.
+    if (b && b.k < 1) {
+      const k = smooth(b.k);
+      arms[0] = wrap(HOLD + k * wrap(arms[0] - HOLD));
+      arms[2] = wrap(HOLD + k * wrap(arms[2] - HOLD));
+    }
+    return arms;
+  }
+  function strokeArms(p, P) {
     if (P.drill === 'catchup') {
       const one = q => (q < 0.5 ? [wrap(HOLD + 2 * q), false] : [HOLD, true]);
       return [...one(p), ...one(wrap(p + 0.5))];
@@ -1648,13 +1659,16 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // the hips drop with each pull, bobbing, and the tail fishtails a little. Zero when balanced.
     const imb = Math.max(head.hi, 0.6 * head.lo, Math.max(0, (P.arch ?? 0) - 8) / 22, legSink(P, S.faults) * 0.7);
     const rock = imb * Math.sin(4 * Math.PI * clockNow()), fishtail = imb * Math.sin(2 * Math.PI * clockNow());
+    const turning = S.turnU != null;
+    if (turning) forward = sideways = vertical = torque = tipping = kickDrive = 0;
     const steps = Math.ceil(dt * 120), h = steps ? dt / steps : 0;
     // The full stroke follows the model's speed curve; other drills keep the hand-force response.
     const curved = (P.drill === 'off' || P.drill === 'fist') && P.speedCurve?.length > 1;
     const curveSpeed = curved ? curveAt(P.speedCurve, 2 * (S.rtotal ?? S.cycles + S.phase), (P.rhythm || [1]).length || 1) : 0;
     for (let i = 0; i < steps; i++) {
       s.load += (Math.max(0, forward) - s.load) * (1 - Math.exp(-h * P.rate / 240));
-      if (S.raceStream > 0) s.speed = S.raceStream;  // a dive or push-off from the race profile
+      if (turning) s.speed = turnSpeed(S.turnU, P);  // into the wall, still while flipping, then the push
+      else if (S.raceStream > 0) s.speed = S.raceStream;  // a dive or push-off from the race profile
       else if (curved) s.speed = curveSpeed * (S.racePace || 1);  // the model's speed through the stroke
       else {
         const drag = 0.6 * Math.max(0.015, s.load) * dragShape / Math.max(0.04, P.speed ** 2);
@@ -1727,7 +1741,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     m.chest.parent.position.copy(m.bodyOrigin);
     // The swimmer's height scales the whole body about its centre (1 = the 180 cm model).
     m.chest.parent.scale.setScalar(P.scale || 1);
-    if (scaled > 0) {
+    const turning = S.turnU != null;
+    if (scaled > 0 && !turning) {
       // A catch-up drill stretches the cycle (cycleScale) so each arm keeps its normal speed.
       const next = S.phase + scaled / ((120 / P.rate) * (P.cycleScale || 1));
       S.cycles += Math.floor(next);
@@ -1742,7 +1757,13 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // Flat hips moves the rotation into the shoulders; sinking legs pitches the chest up and the pelvis down.
     // Breathing deepens the roll a few degrees toward the breathing side; roll size also wanders slightly.
     applyRhythm(P);
+    const held = turning || S.raceStream > 0;
+    if (S.wasHeld && !held) S.armsBlend = {k: 0};
+    S.wasHeld = held;
+    if (S.armsBlend && S.armsBlend.k < 1) S.armsBlend.k += scaled / 0.45;
+    S.turnArms = turning ? turnArmsAt(S.turnU, P) : null;
     const [rightArm, rightHeld, leftArm, leftHeld] = drillArms(S.rphase, P);
+    if (!turning) S.lastArms = [rightArm, leftArm];
     const F = S.faults, w = 2 * Math.PI, st = S.cycles + S.phase, breath = breathing(P, rightArm, leftArm);
     const chestGain = F.overrotation ? 1.65 : F.flathips ? 1.25 : 1;
     const roll = Math.min(80, P.roll * chestGain * (1 + 0.04 * noise(2 * st, 11))) * D;
@@ -1819,6 +1840,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     poseArm(m, 'L', left, PL, slipness, bodyRoll, pitch);
     poseLegs(m, P, F, st, body);
     moveThroughWater(m, P, scaled, slipness, breath, previousX, resetMotion);
+    turnPose(m, P);
 
     showChain(m, P, F, right, left);
     showForces(m, P);
@@ -2075,6 +2097,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (!S.params || !resolve()) return;
     const P = S.params, m = S.m;
     const previousOffset = S.offset;
+    if (!externalClock) studioTurns(P, scaled);
     // Sample moving limbs at a bounded interval too, including the race's 4x playback.
     const steps = Math.max(1, Math.ceil(scaled * 120));
     let posed;
@@ -2173,6 +2196,116 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
 
   const faultFlags = params => Object.fromEntries((params.faults || []).map(key => [key, true]));
 
+  // ---- flip turn (visual only) ------------------------------------------------------------------------
+  // One generic tumble turn, run on a progress u from 0 to 1: the last glide in with the hands at the hips and
+  // the chin tucked, a forward somersault about the hips into a tight tuck, the feet on the wall, then the push
+  // on the back with the arms reaching forward into a streamline and a half roll to face down.
+  // The lane camera follows a swimmer whose head points to +x, but a real turn ends facing the other way. A pitch
+  // of half a turn and a roll of half a turn make a yaw of half a turn, so while the swimmer is a ball on the wall,
+  // the ball and the wall swing round together (the lane ropes and floor look the same either way): yaw = pitch =
+  // roll = pi is the normal pose again, with the wall now at the feet.
+  const TURN_LEAD = 0.35;  // seconds of the approach the turn starts before the head reaches the wall
+  const TURN_PLANT = 0.5;  // where the wall's face meets the feet at the plant, in metres ahead of the hips
+  const TURN_PUSH = 1.5;  // push-off speed as a share of the swimming speed (the race then takes its own)
+  const ease = (u, a, b) => smooth(clamp((u - a) / (b - a), 0, 1));
+  function turnShape(u) {
+    return {
+      pitch: Math.PI * ease(u, 0.14, 0.5),
+      yaw: Math.PI * ease(u, 0.47, 0.66),
+      roll: Math.PI * ease(u, 0.7, 1),
+      tuck: ease(u, 0.1, 0.32) * (1 - ease(u, 0.64, 0.86)),
+      chin: ease(u, 0, 0.18) * (1 - ease(u, 0.6, 0.8)),
+      still: ease(u, 0, 0.15),
+      plant: ease(u, 0.38, 0.52),  // the tuck opens a little so the feet reach for the wall
+      depth: (0.18 * ease(u, 0.1, 0.35) + 0.22 * ease(u, 0.35, 0.5)) * (1 - ease(u, 0.72, 1)),
+    };
+  }
+  function turnSpeed(u, P) {
+    return (S.turnV0 ?? P.speed) * (1 - ease(u, 0.05, 0.4)) + TURN_PUSH * P.speed * ease(u, 0.68, 0.8);
+  }
+  // Arms: each runs (the short way) to the hip as the last stroke ends, stays at the side through the
+  // somersault, then reaches forward along the pull path in reverse, past the face, into the streamline.
+  function turnArmsAt(u, P) {
+    const side = (P.exit ?? 0.74) - 0.04, from = S.turnFrom || [side, side];
+    const arm = a => {
+      if (u < 0.45) { const k = ease(u, 0, 0.18); return wrap(a + k * (wrap(side - a + 0.5) - 0.5)); }
+      return wrap(side - ease(u, 0.45, 0.76) * wrap(side - HOLD));
+    };
+    return [arm(from[0]), true, arm(from[1]), true];
+  }
+  const turnScratch = {};
+  function turnPose(m, P) {
+    const u = S.turnU;
+    if (u == null || !THREE) return;
+    const t = turnScratch, sh = turnShape(u), body = m.chest.parent, sc = P.scale || 1;
+    if (!t.q) { t.q = new THREE.Quaternion(); t.e = new THREE.Euler(); t.v = new THREE.Vector3(); t.pivot = new THREE.Vector3(); }
+    // Steady through the turn: no roll or breath, the chin on the chest, hips and knees folded tight.
+    for (const part of [m.chest, m.pelvis, m.head]) part.rotation.x *= 1 - sh.still;
+    m.head.rotation.y += 0.65 * sh.chin;
+    for (const side of ['R', 'L']) {
+      m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, lerp(-2.5, -1.35, sh.plant), sh.tuck);
+      m['knee' + side].rotation.y = lerp(m['knee' + side].rotation.y, lerp(2.6, 1.75, sh.plant), sh.tuck);
+      m['ankle' + side].rotation.y = lerp(m['ankle' + side].rotation.y, 0.5, sh.tuck);
+    }
+    // The body tumbles about its hips: Rz(yaw) Ry(pitch) Rx(roll).
+    t.q.setFromEuler(t.e.set(sh.roll, sh.pitch, sh.yaw, 'ZYX'));
+    t.pivot.set(m.bodyOrigin.x - 0.42 * sc, m.bodyOrigin.y, m.bodyOrigin.z);
+    body.quaternion.copy(t.q);
+    body.position.copy(t.v.copy(body.position).sub(t.pivot).applyQuaternion(t.q).add(t.pivot));
+    body.position.z -= sh.depth * sc;
+    body.updateMatrixWorld(true);
+    for (const p of m.probes) p.known = false;
+    // The wall closes in until the feet meet it, swings round with the ball, then drops back to the feet.
+    const k = raceMarks();
+    if (!k) return;
+    const plant = t.pivot.x + TURN_PLANT * sc;
+    const face = lerp(S.turnWall0 ?? plant, plant, ease(u, 0, 0.42)) - t.pivot.x;
+    const x = t.pivot.x + Math.cos(sh.yaw) * face, y = Math.sin(sh.yaw) * face;
+    // The feet stay on the wall as the legs straighten, then the push carries the swimmer clear of it.
+    const end = ease(u, 0.64, 0.86);
+    const wx = lerp(lerp(x, HEAD_X - 1.7 * sc, end), HEAD_X - TURN_FEET, ease(u, 0.86, 1));
+    k.wall.visible = true;
+    k.wall.position.set(wx, y * (1 - end), 0);
+    k.wall.rotation.z = sh.yaw;
+  }
+  const TURN_FEET = 1.8;  // head to feet in a streamline: where the wall is when the turn ends (race.js FLIP)
+  function startTurn(ahead) {
+    S.turnV0 = S.m?.motion?.speed ?? S.params?.speed;
+    S.turnWall0 = HEAD_X + Math.max(0, ahead ?? 0);
+    S.turnFrom = S.lastArms;
+    S.trailReset = true;
+  }
+  function endTurn() {
+    S.turnU = null; S.turnArms = null; S.trailReset = true;
+    if (S.m) S.m.motion = null;
+  }
+  // Studio turns: the engine counts its own lengths from the distance swum, shows the wall over the last
+  // 6 m, turns, then glides in a streamline for a moment before the stroke picks up again.
+  function studioTurns(P, scaled) {
+    const L = S.lap;
+    if (!P.turns) {
+      if (L) { S.lap = null; if (S.turnU != null) endTurn(); S.raceStream = 0; placeWall(null); }
+      return;
+    }
+    if (!L) { S.lap = {start: S.offset, mode: 'swim'}; return; }
+    if (L.mode === 'swim') {
+      const ahead = 25 - (S.offset - L.start);
+      if (ahead <= TURN_LEAD * (S.m?.motion?.speed ?? P.speed)) { L.mode = 'turn'; startTurn(ahead); S.turnU = 0; }
+      else placeWall(ahead < 6 ? ahead : null);
+    } else if (L.mode === 'turn') {
+      S.turnU = Math.min(1, S.turnU + scaled / ((P.turnS || 0.9) + TURN_LEAD));
+      if (S.turnU >= 1) { endTurn(); L.mode = 'glide'; L.t = 0; L.start = S.offset - TURN_FEET; }
+    }
+    if (L.mode === 'glide') {
+      L.t += scaled;
+      // A push-off slowing as a kicked streamline does, then strokes again from the arms' HOLD.
+      S.raceStream = L.t < 1.4 ? Math.max(P.speed, TURN_PUSH * P.speed / (1 + L.t / 0.9)) : 0;
+      if (!S.raceStream) L.mode = 'swim';
+      const since = S.offset - L.start - TURN_FEET;
+      placeWall(since < 6 ? -TURN_FEET - since : null);
+    }
+  }
+
   // ---- race marks: the rival's line across the lane and the pool wall, placed by race.js ----------------
   const HEAD_X = 0.45;  // the head's reach ahead of the body origin: race distances are measured here
   const MARK_RANGE = 4.2;  // beyond this the lane ropes fade out, so a mark is hidden rather than drawn
@@ -2213,6 +2346,16 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     return m.marks;
   }
 
+  // The pool wall's face, in metres ahead of the head (negative: behind, facing forward); null hides it.
+  function placeWall(ahead) {
+    const k = raceMarks();
+    if (!k || S.turnU != null) return;
+    const x = ahead == null ? null : HEAD_X + ahead;
+    k.wall.visible = x !== null && Math.abs(x) < MARK_RANGE + 1;
+    if (k.wall.visible) k.wall.position.set(x, 0, 0);
+    k.wall.rotation.z = ahead != null && ahead < 0 ? Math.PI : 0;
+  }
+
   // ---- public API (called from Python via BrowserEngine) ----------------------
   return {
     start(sceneId, ids, params) {
@@ -2237,13 +2380,12 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       if (k.rival.visible) k.rival.position.x = x;
       if (color && color !== k.color) { k.color = color; k.lineMat.color.set(color); k.sheetMat.color.set(color); }
     },
-    // The pool wall's face, in metres ahead of the head (negative: behind); null hides it.
-    setWall(ahead) {
-      const k = raceMarks();
-      if (!k) return;
-      const x = ahead === null ? null : HEAD_X + ahead;
-      k.wall.visible = x !== null && Math.abs(x) < MARK_RANGE + 1;
-      if (k.wall.visible) k.wall.position.x = x;
+    setWall(ahead) { placeWall(ahead); },
+    // Flip turn progress from the race (0 to 1, null outside a turn) and the wall's distance as it starts.
+    setTurn(u, ahead) {
+      if (u == null) { if (S.turnU != null) endTurn(); return; }
+      if (S.turnU == null) startTurn(ahead);
+      S.turnU = clamp(u, 0, 1);
     },
     bodySpeed() { return S.m?.motion?.speed ?? S.params?.speed ?? 0; },
     strokeAt() { return 2 * (S.rtotal ?? S.cycles + S.phase); },
@@ -2262,6 +2404,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     advance,
     reset() {
       S.phase = 0; S.cycles = 0; S.offset = 0; S.last = null; S.ride = null; S.trailReset = true;
+      S.turnU = null; S.turnArms = null; S.armsBlend = null; S.lap = null;
       if (S.m?.pool) S.m.pool.time = 0;
       advance(0);
     },
