@@ -857,6 +857,17 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     pool.add(shadow);
     scene.add(pool);
     setupLighting(pool);
+    // The end wall is a real end to the pool: floor, water, caustics and lane lines are cut off at its face (the cut
+    // follows the wall as it swings round with the turn). A point light on the wall face was tried and dropped: up close
+    // it put hot spots on the trunks and lower back, worst in the Below view.
+    const cut = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6);  // far out of the way until a wall is placed
+    S.el.renderer.localClippingEnabled = true;
+    const cutMats = [];
+    pool.traverse(o => { if (o.isMesh) cutMats.push(o.material); });
+    cutMats.push(m.water.material);
+    for (const b of m.buoys) cutMats.push(b.material);
+    scene.traverse(o => { if (o.isMesh && o.geometry?.parameters?.height === 12) cutMats.push(o.material); });  // the ropes
+    for (const mat of new Set(cutMats)) mat.clippingPlanes = [cut];
     sharpen(S.el.renderer);
     setupSheen(m);
     const pos = m.water.geometry.attributes.position, a = pos.array;
@@ -883,7 +894,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       }
       return values;
     });
-    m.pool = { tiles, caustics, shadow, flow, ripple, rippleB, fixed, bow, heights, waves, time: 0, dirty: true };
+    m.pool = { cut, tiles, caustics, shadow, flow, ripple, rippleB, fixed, bow, heights, waves, time: 0, dirty: true };
     return true;
   }
 
@@ -954,6 +965,17 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       const r = map.repeat.x / SURFACE.w, s = i ? -1 : 1;
       map.offset.set(wrap(off * r + 0.02 * s * t), wrap(0.015 * t * s));
     });
+  }
+
+  // Cut the pool off at the wall's face and ripple the light on the wall (called every frame, after the wall is placed).
+  function fitPool(m) {
+    const pool = m.pool, k = m.marks;
+    if (!pool) return;
+    if (!k || !k.wall.visible) { pool.cut.constant = 1e6; return; }
+    const w = k.wall, c = Math.cos(w.rotation.z), s = Math.sin(w.rotation.z);
+    pool.cut.normal.set(-c, -s, 0);
+    pool.cut.constant = c * w.position.x + s * w.position.y;
+    if (k.glow) k.glow.offset.set(0.05 * pool.time, 0.03 * pool.time);
   }
 
   // ---- water reaction ---------------------------------------------------------
@@ -1297,6 +1319,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (!el || !el.renderer || !el.camera) { setTimeout(() => setView(viewId, angle), 100); return; }
     if (!S.view || S.view.el !== el) {
       el.renderer.setClearColor(CONFIG.background);
+      el.renderer.localClippingEnabled = true;  // the pool is cut off at the wall in this view too
       sharpen(el.renderer);
       el.$el.style.width = '100%';
       el.$el.style.height = '100%';
@@ -2151,6 +2174,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     updateSplash(m, P, scaled, slipness);
     updateTrails(m, P, scaled);
     updateWater(m, P, scaled);
+    fitPool(m);
     fitView(scaled);
     // Buoys scroll back at swim speed and wrap around a 9 m window centred on the swimmer.
     const span = 9;
@@ -2567,16 +2591,17 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     rival.visible = false;
     // Wall: tiled end wall from the floor to just above the surface, with a dark touch pad on its face.
     const wall = new THREE.Group();
-    const block = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.6, -FLOOR_Z + 0.3),
+    const WALL_W = 4.4;  // wider than the floor, so the pool ends square at the wall with no gap at the sides
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.4, WALL_W, -FLOOR_Z + 0.3),
       new THREE.MeshLambertMaterial({ color: 0x8fb0b8, emissive: 0x16262c }));
     block.position.set(0.2, 0, (FLOOR_Z + 0.3) / 2);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.2, 0.9),
-      new THREE.MeshLambertMaterial({ color: 0x14232b }));
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.4, 0.9),
+      new THREE.MeshLambertMaterial({ color: 0x35606d, emissive: 0x0f1f26 }));
     pad.position.set(-0.015, 0, -0.25);
     // Gutter lip at the surface, a shadow just below it, and the black T on the floor that ends at the wall.
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 0.05), new THREE.MeshLambertMaterial({ color: 0xe9f1f2 }));
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, WALL_W, 0.05), new THREE.MeshLambertMaterial({ color: 0xe9f1f2 }));
     lip.position.set(-0.04, 0, 0.02);
-    const shade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 2.6, 0.1), new THREE.MeshLambertMaterial({ color: 0x4f7079 }));
+    const shade = new THREE.Mesh(new THREE.BoxGeometry(0.012, WALL_W, 0.1), new THREE.MeshLambertMaterial({ color: 0x4f7079 }));
     shade.position.set(-0.006, 0, -0.07);
     const dark = new THREE.MeshBasicMaterial({ color: 0x0b1419, transparent: true, opacity: 0.85 });
     const stem = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 0.2), dark);
@@ -2593,8 +2618,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const tileTex = new THREE.CanvasTexture(tileCanvas);
     tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
     tileTex.anisotropy = 4;
-    tileTex.repeat.set(wallH / 0.25, 2.6 / 0.25);
-    const tiles = new THREE.Mesh(new THREE.PlaneGeometry(wallH, 2.6), new THREE.MeshLambertMaterial({ map: tileTex, emissive: 0x16262c }));
+    tileTex.repeat.set(wallH / 0.25, WALL_W / 0.25);
+    const tiles = new THREE.Mesh(new THREE.PlaneGeometry(wallH, WALL_W), new THREE.MeshLambertMaterial({ map: tileTex, emissive: 0x16262c }));
     tiles.rotation.y = -Math.PI / 2;
     tiles.position.set(-0.002, 0, (FLOOR_Z + 0.3) / 2);
     const lineLen = -0.7 - (FLOOR_Z + 0.25);
@@ -2604,22 +2629,43 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const laneCross = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.5), dark);
     laneCross.rotation.y = -Math.PI / 2;
     laneCross.position.set(-0.004, 0, FLOOR_Z + 0.25);
-    wall.add(block, tiles, laneLine, laneCross, pad, lip, shade, stem, bar);
+    // Light rippling on the tiles (the same caustic web as the floor) and a gradient that darkens the wall with depth.
+    const glowMap = canvasTexture(128, drawCaustics);
+    glowMap.wrapS = glowMap.wrapT = THREE.RepeatWrapping;
+    glowMap.repeat.set(wallH / 0.9, WALL_W / 0.9);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(wallH, WALL_W), new THREE.MeshBasicMaterial({
+      map: glowMap, transparent: true, opacity: 0.16, color: 0xbff6ff, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.rotation.y = -Math.PI / 2;
+    glow.position.set(-0.006, 0, (FLOOR_Z + 0.3) / 2);
+    glow.renderOrder = 4;
+    const depthMap = canvasTexture(64, (g, n) => {
+      const grad = g.createLinearGradient(0, 0, n, 0);  // texture u runs along world z, bottom to top
+      grad.addColorStop(0, 'rgba(4,14,20,0.55)'); grad.addColorStop(0.7, 'rgba(4,14,20,0.08)'); grad.addColorStop(1, 'rgba(4,14,20,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, n, n);
+    });
+    const deep = new THREE.Mesh(new THREE.PlaneGeometry(wallH, WALL_W), new THREE.MeshBasicMaterial({
+      map: depthMap, transparent: true, depthWrite: false }));
+    deep.rotation.y = -Math.PI / 2;
+    deep.position.set(-0.008, 0, (FLOOR_Z + 0.3) / 2);
+    deep.renderOrder = 5;
+    wall.add(block, tiles, laneLine, laneCross, pad, lip, shade, stem, bar, glow, deep);
     // A camera behind the wall's face (the orbit camera ahead of the swimmer, the Front view) sees the turn through
     // a faint wall instead of a solid block. Decided per camera as each view renders, so the other views keep it solid.
     const eye = new THREE.Vector3();
-    for (const mesh of [block, tiles, laneLine, laneCross, pad, lip, shade]) {
+    for (const mesh of [block, tiles, laneLine, laneCross, pad, lip, shade, glow, deep]) {
       mesh.material.transparent = true;
       mesh.onBeforeRender = (renderer, scene, camera) => {
         const behind = wall.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld)).x > 0;
-        mesh.material.opacity = behind ? 0.16 : 1;
-        mesh.material.depthWrite = !behind;
+        const keep = mesh === glow || mesh === deep;  // overlays never write depth
+        mesh.userData.base ??= mesh.material.opacity;
+        mesh.material.opacity = (behind ? 0.16 : 1) * mesh.userData.base;
+        if (!keep) mesh.material.depthWrite = !behind;
       };
     }
     wall.visible = false;
     group.add(rival, wall);
     S.el.scene.add(group);
-    m.marks = { rival, wall, lineMat, sheetMat, color: null };
+    m.marks = { rival, wall, lineMat, sheetMat, color: null, glow: glowMap };
     return m.marks;
   }
 
