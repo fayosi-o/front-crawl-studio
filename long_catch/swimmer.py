@@ -285,10 +285,9 @@ class SwimmerBuilder:
             strap.scale(0.5, 1, 1).rotate(0, math.pi / 2, 0).move(0.035, 0, 0.022)
 
     def _pelvis(self) -> None:
-        """Hips in suit colour, with a suit-coloured hinge over the waist so a curled back never opens a gap."""
+        """Hips in suit colour."""
         suit = self.colors.suit
         ellipsoid(0.15, 0.155, 0.11, suit).move(-0.02, 0, 0)
-        ellipsoid(0.11, 0.125, 0.095, suit).move(0.05, 0, 0)
 
     def _leg(self, side: str, sign: int) -> None:
         """Nested hip -> knee -> ankle groups, pointing back (-x) from the pelvis."""
