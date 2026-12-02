@@ -194,9 +194,9 @@ class SwimmerBuilder:
         skin = self.colors.skin
         # One closed, rounded surface from the waist (-x) to the shoulders (+x), so no flat ends show.
         trunk = ui.scene.lathe([[r, h - 0.025] for r, h in TRUNK_PROFILE], 48).material(skin, 1.0, 'both')
-        trunk.rotate(0, 0, -math.pi / 2).scale(1, 1, 0.62)
-        ui.scene.sphere(1, 32, 20).material(skin).scale(0.09, 0.20, 0.12).move(0.20, 0, 0)
-        ui.scene.sphere(1, 32, 20).material(skin).scale(0.21, 0.135, 0.095).move(-0.27, 0, 0)
+        trunk.rotate(0, 0, -math.pi / 2).scale(0.9, 1, 0.62)
+        ui.scene.sphere(1, 32, 20).material(skin).scale(0.09, 0.18, 0.115).move(0.20, 0, 0)
+        ui.scene.sphere(1, 32, 20).material(skin).scale(0.21, 0.125, 0.09).move(-0.27, 0, 0)
 
     def _head(self) -> None:
         """Neck, head, jaw, swim cap, and goggles; the face points down (-z).
