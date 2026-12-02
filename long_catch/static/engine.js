@@ -1831,6 +1831,17 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (F.lopsided) right.load *= CONFIG.lopsidedCatch;  // the weak arm feels light
     vary(right, st, 1);
     vary(left, st + 0.5, 5);
+    if (turning && S.turnU > 0.45) {
+      // The reach forward into the streamline runs straight from the hip pose to the held pose, hands close to the
+      // body. The reverse of the pull path flared the elbows out and folded the hands up beside the face.
+      const k = ease(S.turnU, 0.45, 0.76), side = (P.exit ?? 0.74) - 0.04;
+      const mix = (a, b) => (Array.isArray(a) ? a.map((v, i) => mix(v, b[i])) : typeof a === 'number' ? lerp(a, b, k) : b);
+      const pose = ph => arm(underwater(strokePhase(ph, PL), PL), PL, F);
+      const from = pose(side), to = pose(HOLD);
+      for (const a of [right, left]) for (const key of ['x', 'out', 'height', 'elbowDir', 'elbow', 'recovery', 'shrug', 'reach', 'palm', 'wrist']) {
+        if (key in to) a[key] = mix(from[key], to[key]);
+      }
+    }
     shapeHands(m, P);
     showPaddles(m, P);
     const slipness = slipShare(PL), slipR = slipShare(PR);
