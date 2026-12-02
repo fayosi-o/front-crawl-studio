@@ -1307,21 +1307,43 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   }
 
   // Place the second camera so the swimmer fills its pane at the chosen angle (runs every frame).
-  function fitView() {
+  const VIEW_REST = [-0.25, 0, -0.12];
+  function fitView(scaled = 0) {
     const v = S.view;
     if (!v) return;
     const el = v.el, cam = el.camera, spec = VIEWS[v.angle] || VIEWS.top;
     const w = el.$el.clientWidth, h = el.$el.clientHeight;
     if (!w || !h) return;
     if (el.camera_tween) { el.camera_tween.stop(); el.camera_tween = null; }
+    // Camera easing runs on the swimmer's clock (slow motion slows it too), or on real time while paused and scrubbed,
+    // so it glides the same at any frame rate.
+    const now = performance.now(), dt = scaled > 0 ? scaled : v.now ? Math.min(0.1, (now - v.now) / 1000) : 0;
+    v.now = now;
+    const damp = tau => (dt > 0 ? 1 - Math.exp(-dt / tau) : 1);
+    // Through a flip turn every view follows the middle of the tumbling body (chest to hips), so the ball stays centred
+    // as it drops and swings round, then eases back to its usual framing.
+    const turning = S.turnU != null && !!S.m;
+    v.mid ||= new THREE.Vector3(); v.mid0 ||= new THREE.Vector3(); v.goal ||= new THREE.Vector3();
+    if (turning) {
+      S.m.chest.getWorldPosition(v.mid);
+      S.m.pelvis.getWorldPosition(v.goal);
+      v.mid.add(v.goal).multiplyScalar(0.5);
+      if (!v.inTurn) { v.mid0.copy(v.mid); v.inTurn = true; }
+    } else v.inTurn = false;
+    v.wide = lerp(v.wide ?? 0, turning ? 1 : 0, damp(0.3));
     const t = Math.tan(cam.fov * D / 2);
     const zoom = 1 - CATCH_ZOOM * (S.params && S.params.catchFocus ? S.catchEnv || 0 : 0);
-    const half0 = spec.follow && S.params && S.params.flow ? [0.6, 0.4] : spec.half;  // flow: the whole stroke in frame
+    let half0 = spec.follow && S.params && S.params.flow ? [0.6, 0.4] : spec.half;  // flow: the whole stroke in frame
+    if (spec.follow) half0 = [lerp(half0[0], 0.85, v.wide), lerp(half0[1], 0.62, v.wide)];  // the whole ball in a turn
     const half = [half0[0] * zoom, half0[1] * zoom];
     const dist = Math.max(spec.min || 0, 1.15 * half[1] / t, 1.15 * half[0] / (t * w / h));
     v.dir.set(...spec.dir).normalize();
     cam.up.set(...spec.up);
-    if (spec.follow && S.m && S.m.wrR) {
+    if (spec.follow && S.m && turning) {
+      // In a turn the close camera holds the body, not a wrist: upside down the deeper hand keeps changing.
+      v.goal.copy(v.mid);
+      if (v.followed) v.target.lerp(v.goal, damp(0.3)); else { v.target.copy(v.goal); v.followed = true; }
+    } else if (spec.follow && S.m && S.m.wrR) {
       // Follow the deeper wrist; switch hands only when the other is clearly deeper, and ease the target.
       const [r, l] = handScratch.length ? handScratch : (handScratch.push(new THREE.Vector3(), new THREE.Vector3()), handScratch);
       S.m.wrR.getWorldPosition(r);
@@ -1337,10 +1359,14 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
         goal = r.set(r.x + 0.1, r.y, -0.3);
         ease = 0.03;
       }
-      if (v.followed) v.target.lerp(goal, ease); else { v.target.copy(goal); v.followed = true; }
+      // The per-frame ease was tuned at 60 fps; scaled by the frame time it glides the same at any rate.
+      // After a turn it picks the hand up again gently, as the framing widens back down.
+      const rate = (dt > 0 ? 1 - (1 - ease) ** (60 * dt) : 1) * (1 - v.wide) ** 2;
+      if (v.followed) v.target.lerp(goal, rate); else { v.target.copy(goal); v.followed = true; }
     } else if (!spec.follow) {
-      v.followed = false;
-      v.target.set(-0.25, 0, -0.12);
+      v.goal.set(...VIEW_REST);
+      if (turning) v.goal.add(v.mid).sub(v.mid0);
+      if (v.followed) { v.target.copy(v.goal); v.followed = false; } else v.target.lerp(v.goal, damp(0.25));
     }
     cam.position.copy(v.target).addScaledVector(v.dir, dist);
     cam.lookAt(v.target);
@@ -1766,7 +1792,10 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (!turning) S.lastArms = [rightArm, leftArm];
     const F = S.faults, w = 2 * Math.PI, st = S.cycles + S.phase, breath = breathing(P, rightArm, leftArm);
     const chestGain = F.overrotation ? 1.65 : F.flathips ? 1.25 : 1;
-    const roll = Math.min(80, P.roll * chestGain * (1 + 0.04 * noise(2 * st, 11))) * D;
+    // After a turn the body roll (held flat through it) comes back over half a second instead of in one frame.
+    if (S.turnOut != null) { S.turnOut += scaled / 0.5; if (S.turnOut >= 1 || turning) S.turnOut = null; }
+    const unroll = S.turnOut == null ? 1 : smooth(S.turnOut);
+    const roll = unroll * Math.min(80, P.roll * chestGain * (1 + 0.04 * noise(2 * st, 11))) * D;
     const lead = 0.07 * P.drive - 0.05 * (1 - P.drive);
     // Hip finish & roll: the hips turn with the shoulders, one unit about a still head (a corkscrew).
     const hipShare = F.flathips ? 0.06 : F.overrotation ? 0.85 : F.hipfinish ? 0.85 : 0.3 + 0.6 * P.drive;
@@ -1780,7 +1809,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // in the push (positive for the right arm), so the recovery and entry keep their normal roll.
     const early = F.earlyroll ? bump(rightArm, 0.45, 0.8) - bump(leftArm, 0.45, 0.8) : 0;
     const turnEarly = (v, share) => lerp(v, -Math.sign(early), share * Math.abs(early));
-    const bodyRoll = roll * turnEarly(rollAt(body - 0.04 * sharp), 0.7) + 6 * D * breath;
+    const bodyRoll = roll * turnEarly(rollAt(body - 0.04 * sharp), 0.7) + 6 * D * breath * unroll;
     // Head lift: each breath lifts the head forward, tips the chest up and lets the hips sink.
     // Head position: a lifted head tips the chest up and lets the hips and legs sink; a buried head
     // (chin tucked) drives the chest down and the hips up.
@@ -1803,7 +1832,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     m.chest.rotation.set(bodyRoll, pitch, yaw);
     // Hip turn: extra degrees on the pelvis alone, so the hips lead a relaxed chest (flat hips lose it).
     const hipPeak = Math.min(90 * D, roll * hipShare + (P.hips ?? 0) * D * (F.flathips ? 0.1 : 1));
-    m.pelvis.rotation.set(hipPeak * turnEarly(rollAt(body + lead * (1 - sharp)), 0.35), legPitch, -1.8 * yaw);
+    m.pelvis.rotation.set(unroll * hipPeak * turnEarly(rollAt(body + lead * (1 - sharp)), 0.35), legPitch, -1.8 * yaw);
     m.pelvis.position.y = -0.36 * Math.sin(yaw);
     // Keep the waist joined to the pitched chest, then let the hips drop a little further.
     m.pelvis.position.x = -0.36 * Math.cos(pitch);
@@ -1817,7 +1846,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // then turns with the roll to breathe, one goggle staying in the water. A head lifter turns
     // less and lifts the face forward out of the water instead.
     const steady = -0.5 * bodyRoll, turn = Math.sign(breath) * (F.headlift ? 40 : 78) * D - bodyRoll;
-    m.head.rotation.x = clamp(lerp(steady, turn, Math.abs(breath)), -70 * D, 70 * D) + 1.5 * D * noise(3 * st, 41);
+    m.head.rotation.x = unroll * (clamp(lerp(steady, turn, Math.abs(breath)), -70 * D, 70 * D) + 1.5 * D * noise(3 * st, 41));
     m.head.rotation.y = -24 * D * lift - (P.head ?? 5) * D;
     showGaze(m, head);
 
@@ -2114,13 +2143,15 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // Sample moving limbs at a bounded interval too, including the race's 4x playback.
     const steps = Math.max(1, Math.ceil(scaled * 120));
     let posed;
-    for (let i = 0; i < steps; i++) posed = poseSwimmer(P, m, scaled / steps, S.trailReset && i === 0);
+    // A turn's start and end restart the trails but not the swim dynamics, which carry the body through the hand-off.
+    for (let i = 0; i < steps; i++) posed = poseSwimmer(P, m, scaled / steps, S.trailReset && !S.turnHandoff && i === 0);
+    S.turnHandoff = false;
     const [right, left, slipness] = posed;
     if (scaled > 0) S.flow = (S.offset - previousOffset) / scaled;
     updateSplash(m, P, scaled, slipness);
     updateTrails(m, P, scaled);
     updateWater(m, P, scaled);
-    fitView();
+    fitView(scaled);
     // Buoys scroll back at swim speed and wrap around a 9 m window centred on the swimmer.
     const span = 9;
     m.buoys.forEach((b, i) => {
@@ -2221,11 +2252,14 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   const TURN_PLANT = 0.5;  // where the wall's face meets the feet at the plant, in metres ahead of the hips
   const TURN_PUSH = 1.5;  // push-off speed as a share of the swimming speed (the race then takes its own)
   const ease = (u, a, b) => smooth(clamp((u - a) / (b - a), 0, 1));
+  // Smootherstep: no jolt where a rotation starts or ends (zero speed and acceleration at both ends).
+  const ease5 = (u, a, b) => { const x = clamp((u - a) / (b - a), 0, 1); return x * x * x * (x * (6 * x - 15) + 10); };
   function turnShape(u) {
+    // The somersault, the swing round and the half roll overlap, so the body never stops turning in between.
     return {
-      pitch: Math.PI * ease(u, 0.14, 0.5),
-      yaw: Math.PI * ease(u, 0.47, 0.66),
-      roll: Math.PI * ease(u, 0.7, 1),
+      pitch: Math.PI * ease5(u, 0.12, 0.54),
+      yaw: Math.PI * ease5(u, 0.42, 0.72),
+      roll: Math.PI * ease5(u, 0.6, 0.98),
       tuck: ease(u, 0.1, 0.32) * (1 - ease(u, 0.64, 0.86)),
       chin: ease(u, 0, 0.18) * (1 - ease(u, 0.6, 0.8)),
       still: ease(u, 0, 0.15),
@@ -2237,7 +2271,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     };
   }
   function turnSpeed(u, P) {
-    return (S.turnV0 ?? P.speed) * (1 - ease(u, 0.05, 0.4)) + (S.turnPush ?? TURN_PUSH * P.speed) * ease(u, 0.68, 0.8);
+    return (S.turnV0 ?? P.speed) * (1 - ease(u, 0.05, 0.45)) + (S.turnPush ?? TURN_PUSH * P.speed) * ease5(u, 0.62, 0.86);
   }
   // Arms: each runs (the short way) to the hip as the last stroke ends, stays at the side through the
   // somersault, then reaches forward along the pull path in reverse, past the face, into the streamline.
@@ -2385,9 +2419,11 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       m['ankle' + side].rotation.y = lerp(m['ankle' + side].rotation.y, sh.ankle, sh.footW);
     }
     // The body tumbles about its hips: Rz(yaw) Ry(pitch) Rx(roll).
+    // The swim's own small tilt fades out as the turn starts instead of vanishing in one frame.
     t.q.setFromEuler(t.e.set(sh.roll, sh.pitch, sh.yaw, 'ZYX'));
     t.pivot.set(m.bodyOrigin.x - 0.42 * sc, m.bodyOrigin.y, m.bodyOrigin.z);
-    body.quaternion.copy(t.q);
+    (t.sq ||= new THREE.Quaternion()).copy(body.quaternion).slerp(t.id ||= new THREE.Quaternion(), sh.still);
+    body.quaternion.copy(t.q).multiply(t.sq);
     body.position.copy(t.v.copy(body.position).sub(t.pivot).applyQuaternion(t.q).add(t.pivot));
     body.position.z -= sh.depth * sc;
     body.updateMatrixWorld(true);
@@ -2456,13 +2492,13 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     S.turnV0 = S.m?.motion?.speed ?? S.params?.speed;
     S.turnWall0 = HEAD_X + Math.max(0, ahead ?? 0);
     S.turnFrom = S.lastArms;
-    S.trailReset = true;
+    S.trailReset = true; S.turnHandoff = true;
   }
   function endTurn() {
-    S.turnU = null; S.turnArms = null; S.trailReset = true;
+    S.turnU = null; S.turnArms = null; S.trailReset = true; S.turnHandoff = true; S.turnOut = 0;
     showTurnTorso(turnScratch, false);
     if (S.m) S.m.chest.position.x = S.m.chest.position.y = 0;
-    if (S.m) S.m.motion = null;
+    // The swim dynamics carry on from the turn (their surge offset would snap the body back if reset here).
   }
   // Studio turns: the engine counts its own lengths from the distance swum, shows the wall over the last
   // 6 m, turns, then glides in a streamline for a moment before the stroke picks up again.
@@ -2610,7 +2646,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     advance,
     reset() {
       S.phase = 0; S.cycles = 0; S.offset = 0; S.last = null; S.ride = null; S.trailReset = true;
-      S.turnU = null; S.turnArms = null; S.armsBlend = null; S.lap = null;
+      S.turnU = null; S.turnArms = null; S.armsBlend = null; S.lap = null; S.turnOut = null;
       if (S.m?.pool) S.m.pool.time = 0;
       advance(0);
     },
