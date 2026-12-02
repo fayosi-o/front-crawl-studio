@@ -965,7 +965,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   // Positions are in the swimmer's frame, where the still pool water streams back at swim speed.
   // Particles are [x, y, z, vx, vy, vz, age, life].
   const FX = {
-    maxRipples: 24, maxBubbles: 420, maxSpray: 160, maxPressure: 700, maxFlow: 700, rippleSpeed: 0.55, gravity: 9.81, rise: 0.28,
+    maxRipples: 24, maxBubbles: 1400, maxSpray: 160, maxPressure: 700, maxFlow: 700, rippleSpeed: 0.55, gravity: 9.81, rise: 0.28,
   };
   const rand = (a, b) => a + (b - a) * Math.random();
   const spawnCount = rate => Math.floor(rate + Math.random());
@@ -1097,7 +1097,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     scene.add(group);
     m.fx = {
       ripples: [], wash: 0, footX: -1.6,
-      bubbles: makeParticles(group, FX.maxBubbles, 0.05, [0.85, 0.96, 1]),
+      bubbles: makeParticles(group, FX.maxBubbles, 0.075, [0.9, 0.96, 1]),
       spray: makeParticles(group, FX.maxSpray, 0.045, [1, 1, 1]),
       pressure: makeParticles(group, FX.maxPressure, 0.18, PRESSURE.hot),
       flowSys: makeParticles(group, FX.maxFlow, 0.14, [1, 1, 1]),
@@ -1852,6 +1852,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     poseLegs(m, P, F, st, body);
     dolphinKick(m, scaled, !turning && S.raceStream > 0);
     moveThroughWater(m, P, scaled, slipness, breath, previousX, resetMotion);
+    S.turnDt = scaled;
     turnPose(m, P);
 
     showChain(m, P, F, right, left);
@@ -2403,6 +2404,22 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     k.wall.visible = true;
     k.wall.position.set(wx, y * (1 - end), 0);
     k.wall.rotation.z = sh.yaw;
+    // Air in the water: a steady breath out through the nose, a cloud shaken off the tumbling body, and a trail of
+    // small bubbles streaming off the back as the push carries the swimmer clear.
+    const fx = m.fx, dt = S.turnDt || 0;
+    if (fx && dt > 0) {
+      const burst = (obj, rate, spread, up) => {
+        obj.getWorldPosition(t.v);
+        for (let i = spawnCount(rate * dt); i > 0; i--) {
+          emit(fx.bubbles, t.v.x + rand(-spread, spread), t.v.y + rand(-spread, spread), Math.min(-0.03, t.v.z + rand(-spread, spread)),
+            rand(-0.15, 0.15), rand(-0.15, 0.15), up * rand(0.3, 1.2), rand(1.2, 2.4));
+        }
+      };
+      burst(m.head, 110 * ease(u, 0.08, 0.2) * (1 - ease(u, 0.6, 0.72)), 0.05, 0.8);
+      burst(m.chest, 240 * ease(u, 0.2, 0.34) * (1 - ease(u, 0.55, 0.68)), 0.2, 0.5);
+      burst(m.pelvis, 180 * ease(u, 0.22, 0.36) * (1 - ease(u, 0.5, 0.64)), 0.18, 0.5);
+      burst(m.pelvis, 140 * ease(u, 0.76, 0.84) * (1 - ease(u, 0.92, 1)), 0.1, 0.3);
+    }
     // While the feet are on it the face sits exactly at the feet, whatever the legs are doing.
     const grip = ease(u, 0.44, 0.5) * (1 - ease(u, 0.82, 0.88));
     if (grip > 0) {
@@ -2420,7 +2437,6 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       k.wall.position.x += nx * gap * grip;
       k.wall.position.y += ny * gap * grip;
       // The touch rings the surface and the push throws a burst of air from the feet.
-      const fx = m.fx;
       if (fx && foot) {
         if (!S.touched && u >= 0.5) { S.touched = true; ripple(fx, foot.x, foot.y, 0.012); }
         if (u > 0.5 && u < 0.78) {
