@@ -2358,6 +2358,9 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   const TURN_MID = -0.05;  // chest-frame x the chest curls about
   const TORSO_TOP = 0.29, TORSO_LOW = -0.26;  // chest-frame x of the tube's ends; the low end is pelvis x +0.1
   const TORSO_RINGS = 30, TORSO_SEG = 32;
+  // Ring angles never change, so the tube is rebuilt from a table instead of 960 sin/cos calls a frame.
+  const RING_COS = Float32Array.from({ length: TORSO_SEG }, (_, j) => Math.cos(2 * Math.PI * j / TORSO_SEG));
+  const RING_SIN = Float32Array.from({ length: TORSO_SEG }, (_, j) => Math.sin(2 * Math.PI * j / TORSO_SEG));
   // Matches swimmer.py TRUNK_PROFILE (radius, height); the lathe is laid along x and scaled (0.9, 1, 0.62).
   const TRUNK = [[0, -0.3], [0.06, -0.295], [0.1, -0.28], [0.122, -0.255], [0.13, -0.22], [0.142, -0.15],
     [0.16, -0.05], [0.18, 0.06], [0.196, 0.16], [0.2, 0.215], [0.19, 0.255], [0.16, 0.28], [0.1, 0.295], [0, 0.3]];
@@ -2433,7 +2436,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       t.w.crossVectors(t.nrm, t.d);
       const [ry, rz] = t.out[k];
       for (let j = 0; j < TORSO_SEG; j++) {
-        const ang = 2 * Math.PI * j / TORSO_SEG, cy = Math.cos(ang) * ry, sz = Math.sin(ang) * rz, o = 3 * (k * TORSO_SEG + j);
+        const cy = RING_COS[j] * ry, sz = RING_SIN[j] * rz, o = 3 * (k * TORSO_SEG + j);
         arr[o] = t.c.x + t.w.x * cy + t.nrm.x * sz;
         arr[o + 1] = t.c.y + t.w.y * cy + t.nrm.y * sz;
         arr[o + 2] = t.c.z + t.w.z * cy + t.nrm.z * sz;
@@ -2497,7 +2500,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const fx = m.fx, dt = S.turnDt || 0;
     if (fx && dt > 0) {
       const burst = (obj, rate, spread, up) => {
-        obj.getWorldPosition(t.v);
+        t.v.setFromMatrixPosition(obj.matrixWorld);
         for (let i = spawnCount(rate * dt); i > 0; i--) {
           emit(fx.bubbles, t.v.x + rand(-spread, spread), t.v.y + rand(-spread, spread), Math.min(-0.03, t.v.z + rand(-spread, spread)),
             rand(-0.15, 0.15), rand(-0.15, 0.15), up * rand(0.3, 1.2), rand(1.2, 2.4));
@@ -2514,12 +2517,14 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       const nx = Math.cos(sh.yaw), ny = Math.sin(sh.yaw);
       let far = -9, foot = null;
       for (const side of ['R', 'L']) {
-        m['leg' + side].traverse(c => {
-          if (!c.isMesh) return;
-          c.getWorldPosition(t.v);
+        // The leg meshes are listed once; their matrices are already current from updateMatrixWorld above.
+        if (t.legM !== m) { t.legM = m; t.legMeshes = {}; }
+        const meshes = t.legMeshes[side] ||= (() => { const a = []; m['leg' + side].traverse(c => c.isMesh && a.push(c)); return a; })();
+        for (const c of meshes) {
+          t.v.setFromMatrixPosition(c.matrixWorld);
           const d = t.v.x * nx + t.v.y * ny;
           if (d > far) { far = d; foot = t.foot ||= new THREE.Vector3(); foot.copy(t.v); }
-        });
+        }
       }
       const gap = far + TURN_FOOT_R - (k.wall.position.x * nx + k.wall.position.y * ny);
       k.wall.position.x += nx * gap * grip;
