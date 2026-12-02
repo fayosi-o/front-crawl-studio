@@ -68,6 +68,21 @@ TRUNK_PROFILE = (
 )
 
 
+# Trunks outline (radius, position along the spine, pelvis frame): rounded seat at the back, widest over the hips,
+# narrowing to the waistband. Flattened front to back when built.
+TRUNKS_PROFILE = (
+    (0.0, -0.185),
+    (0.085, -0.178),
+    (0.130, -0.150),
+    (0.158, -0.100),
+    (0.168, -0.030),
+    (0.160, 0.040),
+    (0.146, 0.110),
+    (0.139, 0.155),
+    (0.139, 0.160),
+)
+
+
 # Hand-paddle outline in the hand's frame (x along the fingers, y across): a rounded rectangle
 # (superellipse) about 19 cm by 12 cm, only a little larger than the hand.
 def _superellipse(t: float, a: float, b: float) -> list[float]:
@@ -285,9 +300,14 @@ class SwimmerBuilder:
             strap.scale(0.5, 1, 1).rotate(0, math.pi / 2, 0).move(0.035, 0, 0.022)
 
     def _pelvis(self) -> None:
-        """Hips in suit colour."""
-        suit = self.colors.suit
-        ellipsoid(0.15, 0.155, 0.11, suit).move(-0.02, 0, 0)
+        """Trunks: a lathed shell from the waistband over the seat, a skin abdomen carrying the back's bend."""
+        suit, skin = self.colors.suit, self.colors.skin
+        # Skin underneath, reaching forward into the chest frame so a curled back keeps one continuous belly.
+        ellipsoid(0.16, 0.115, 0.075, skin).move(0.075, 0, 0)
+        shell = ui.scene.lathe([[r, h] for r, h in TRUNKS_PROFILE], 40).material(suit, 1.0, 'both')
+        shell.rotate(0, 0, -math.pi / 2).scale(1, 1, 0.74)
+        band = ui.scene.torus(0.139, 0.011, 10, 40).material(self.colors.text)
+        band.rotate(0, math.pi / 2, 0).scale(0.74, 1, 1).move(0.155, 0, 0)
 
     def _leg(self, side: str, sign: int) -> None:
         """Nested hip -> knee -> ankle groups, pointing back (-x) from the pelvis."""
@@ -297,13 +317,18 @@ class SwimmerBuilder:
             limb_x(b.thigh, 0.072, 0.045, skin, direction=-1)
             # Jammer-style trunks: the suit runs a third of the way down each thigh, a hair wider than the skin.
             limb_x(0.15, 0.079, 0.066, self.colors.suit, direction=-1)
+            hem = ui.scene.torus(0.067, 0.006, 8, 32).material(self.colors.text)
+            hem.rotate(0, math.pi / 2, 0).move(-0.15, 0, 0)
             with self._register('knee' + side, ui.scene.group().move(-b.thigh, 0, 0)):
                 ui.scene.sphere(0.046, 28, 18).material(skin)
                 limb_x(b.shin, 0.046, 0.026, skin, direction=-1)
                 ellipsoid(0.13, 0.043, 0.044, skin).move(-0.13, 0, 0)
                 with self._register('ankle' + side, ui.scene.group().move(-b.shin, 0, 0)):
                     ui.scene.sphere(0.028, 24, 16).material(skin)
-                    ellipsoid(0.115, 0.043, 0.026, skin).move(-0.075, 0, -0.01)
+                    # Foot: heel behind the ankle, a long arch, and a toe pad that tapers off the end.
+                    ellipsoid(0.04, 0.034, 0.033, skin).move(0.0, 0, 0.008)
+                    ellipsoid(0.085, 0.04, 0.024, skin).move(-0.065, 0, -0.004)
+                    ellipsoid(0.05, 0.042, 0.014, skin).move(-0.15, 0, -0.012)
 
     def _lane_ropes(self) -> None:
         """Two lane lines: a thin rope through alternating barrel floats; the engine scrolls the floats."""
