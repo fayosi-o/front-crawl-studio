@@ -2254,6 +2254,96 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     }
   }
   const turnScratch = {};
+  // ---- the turn's bendable torso ----
+  // The swimmer's torso is rigid pieces (a lathed trunk, chest and waist volumes, the skin under the trunks), so a
+  // curled back would kink at the waist and the pieces would show through each other. Through a turn they are hidden
+  // and one skin tube with the same outline runs from the shoulders down into the trunks, bent along a curve that
+  // leaves the chest along its spine and enters the hips along theirs, so the curl spreads down the whole back.
+  const TURN_MID = -0.05;  // chest-frame x the chest curls about
+  const TORSO_TOP = 0.29, TORSO_LOW = -0.26;  // chest-frame x of the tube's ends; the low end is pelvis x +0.1
+  const TORSO_RINGS = 30, TORSO_SEG = 32;
+  // Matches swimmer.py TRUNK_PROFILE (radius, height); the lathe is laid along x and scaled (0.9, 1, 0.62).
+  const TRUNK = [[0, -0.3], [0.06, -0.295], [0.1, -0.28], [0.122, -0.255], [0.13, -0.22], [0.142, -0.15],
+    [0.16, -0.05], [0.18, 0.06], [0.196, 0.16], [0.2, 0.215], [0.19, 0.255], [0.16, 0.28], [0.1, 0.295], [0, 0.3]];
+  function torsoOutline(x) {
+    const h = x / 0.9 + 0.025;
+    let r = 0;
+    for (let i = 1; i < TRUNK.length; i++) {
+      const [r0, h0] = TRUNK[i - 1], [r1, h1] = TRUNK[i];
+      if (h >= h0 && h <= h1) { r = lerp(r0, r1, (h - h0) / (h1 - h0)); break; }
+    }
+    let ry = r, rz = 0.62 * r;
+    // The chest and waist volumes (swimmer.py _torso).
+    for (const [cx, a, by, bz] of [[0.2, 0.09, 0.18, 0.115], [-0.27, 0.21, 0.125, 0.09]]) {
+      const d = (x - cx) / a;
+      if (d * d < 1) { const q = Math.sqrt(1 - d * d); ry = Math.max(ry, by * q); rz = Math.max(rz, bz * q); }
+    }
+    return [Math.max(ry, 0.02), Math.max(rz, 0.015)];
+  }
+  function buildTurnTorso(m, t) {
+    if (t.tube) { t.tube.parent?.remove(t.tube); t.tube.geometry.dispose(); }
+    t.m = m;
+    const trunk = m.chest.children.filter(c => c.isMesh);
+    t.hide = [...trunk.slice(0, 3), m.pelvis.children.find(c => c.isMesh)].filter(Boolean);
+    t.shown = null;
+    t.out = [];
+    for (let k = 0; k < TORSO_RINGS; k++) t.out.push(torsoOutline(lerp(TORSO_TOP, TORSO_LOW, k / (TORSO_RINGS - 1))));
+    const g = new THREE.BufferGeometry(), n = TORSO_RINGS * TORSO_SEG, index = [];
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+    for (let k = 0; k < TORSO_RINGS - 1; k++) {
+      for (let j = 0; j < TORSO_SEG; j++) {
+        const a = k * TORSO_SEG + j, b = k * TORSO_SEG + (j + 1) % TORSO_SEG, c = a + TORSO_SEG, d = b + TORSO_SEG;
+        index.push(a, c, b, b, c, d);
+      }
+    }
+    g.setIndex(index);
+    const skin = trunk[0]?.material || new THREE.MeshLambertMaterial({ color: 0xd9b89a, side: THREE.DoubleSide });
+    t.tube = new THREE.Mesh(g, skin);
+    t.tube.frustumCulled = false;
+    t.tube.visible = false;
+    m.chest.parent.add(t.tube);
+    t.p = [0, 1, 2, 3].map(() => new THREE.Vector3());
+    t.c = new THREE.Vector3(); t.d = new THREE.Vector3(); t.nrm = new THREE.Vector3(); t.w = new THREE.Vector3();
+    t.qs = new THREE.Quaternion();
+  }
+  function showTurnTorso(t, on) {
+    if (!t.tube || t.shown === on) return;
+    t.shown = on;
+    t.tube.visible = on;
+    if (on) t.was = t.hide.map(c => c.visible);
+    t.hide.forEach((c, i) => { c.visible = on ? false : (t.was?.[i] ?? true); });
+  }
+  function bendTurnTorso(m, t) {
+    showTurnTorso(t, true);
+    const [p0, p1, p2, p3] = t.p, cq = m.chest.quaternion, pq = m.pelvis.quaternion, h = (TORSO_TOP - TORSO_LOW) / 3;
+    // Evenly spaced control points, so on a straight body the rings sit exactly where the outline was sampled.
+    p0.set(TORSO_TOP, 0, 0).applyQuaternion(cq).add(m.chest.position);
+    p1.set(TORSO_TOP - h, 0, 0).applyQuaternion(cq).add(m.chest.position);
+    p3.set(TORSO_LOW + 0.36, 0, 0).applyQuaternion(pq).add(m.pelvis.position);
+    p2.set(TORSO_LOW + 0.36 + h, 0, 0).applyQuaternion(pq).add(m.pelvis.position);
+    const pos = t.tube.geometry.attributes.position, arr = pos.array;
+    for (let k = 0; k < TORSO_RINGS; k++) {
+      const s = k / (TORSO_RINGS - 1), r = 1 - s;
+      t.c.set(0, 0, 0).addScaledVector(p0, r * r * r).addScaledVector(p1, 3 * r * r * s)
+        .addScaledVector(p2, 3 * r * s * s).addScaledVector(p3, s * s * s);
+      t.d.set(0, 0, 0).addScaledVector(t.b.copy(p1).sub(p0), r * r).addScaledVector(t.v.copy(p2).sub(p1), 2 * r * s)
+        .addScaledVector(t.a.copy(p3).sub(p2), s * s).normalize();
+      // The back's direction turns from the chest's to the hips' down the tube, kept square to the spine.
+      t.qs.copy(cq).slerp(pq, smooth(s));
+      t.nrm.set(0, 0, 1).applyQuaternion(t.qs);
+      t.nrm.addScaledVector(t.d, -t.nrm.dot(t.d)).normalize();
+      t.w.crossVectors(t.nrm, t.d);
+      const [ry, rz] = t.out[k];
+      for (let j = 0; j < TORSO_SEG; j++) {
+        const ang = 2 * Math.PI * j / TORSO_SEG, cy = Math.cos(ang) * ry, sz = Math.sin(ang) * rz, o = 3 * (k * TORSO_SEG + j);
+        arr[o] = t.c.x + t.w.x * cy + t.nrm.x * sz;
+        arr[o + 1] = t.c.y + t.w.y * cy + t.nrm.y * sz;
+        arr[o + 2] = t.c.z + t.w.z * cy + t.nrm.z * sz;
+      }
+    }
+    pos.needsUpdate = true;
+    t.tube.geometry.computeVertexNormals();
+  }
   function turnPose(m, P) {
     const u = S.turnU;
     if (u == null || !THREE) return;
@@ -2261,27 +2351,22 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (!t.q) {
       t.q = new THREE.Quaternion(); t.e = new THREE.Euler(); t.v = new THREE.Vector3(); t.pivot = new THREE.Vector3();
       t.a = new THREE.Vector3(); t.b = new THREE.Vector3();
-      // A skin ball over the waist joint: when the back rounds, it fills the wedge that opens between chest and hips.
-      const skin = m.chest.children.find(c => c.isMesh)?.material;
-      t.joint = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), skin ? skin.clone() : new THREE.MeshLambertMaterial({ color: 0xd9b89a }));
-      t.joint.scale.set(0.1, 0.13, 0.095);
-      m.chest.parent.add(t.joint);
     }
+    if (t.m !== m) buildTurnTorso(m, t);
     // Steady through the turn: no roll or breath, the chin on the chest, hips and knees folded tight.
     for (const part of [m.chest, m.pelvis, m.head]) part.rotation.x *= 1 - sh.still;
     m.head.rotation.y += 0.65 * sh.chin;
-    // The back rounds into the ball: the chest curls forward about its waist end and the hips curl the other way
-    // (both ends of the spine move toward the belly), with the hips chained to the curled chest.
+    // The back rounds into the ball: the chest curls forward about mid-trunk and the hips curl the other way (both
+    // ends of the spine move toward the belly), with the hips chained to the curled chest. The rigid torso can only
+    // kink at the waist, so for the turn a bendable skin tube (bendTurnTorso) stands in for it.
     m.chest.position.x = m.chest.position.y = 0;
-    t.a.set(-0.3, 0, 0).applyQuaternion(m.chest.quaternion);
-    m.chest.rotation.y += 0.8 * sh.tuck;
-    t.b.set(-0.3, 0, 0).applyQuaternion(m.chest.quaternion);
+    t.a.set(TURN_MID, 0, 0).applyQuaternion(m.chest.quaternion);
+    m.chest.rotation.y += 0.7 * sh.tuck;
+    t.b.set(TURN_MID, 0, 0).applyQuaternion(m.chest.quaternion);
     m.chest.position.add(t.a.sub(t.b));
-    m.pelvis.rotation.y -= 0.5 * sh.tuck;
+    m.pelvis.rotation.y -= 0.45 * sh.tuck;
     m.pelvis.position.lerp(t.b.set(-0.36, 0, 0).applyQuaternion(m.chest.quaternion).add(m.chest.position), sh.tuck);
-    t.joint.visible = sh.tuck > 0.02;
-    t.joint.position.copy(t.b.set(-0.33, 0, 0).applyQuaternion(m.chest.quaternion).add(m.chest.position));
-    t.joint.quaternion.copy(m.chest.quaternion).slerp(m.pelvis.quaternion, 0.5);
+    bendTurnTorso(m, t);
     for (const side of ['R', 'L']) {
       m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, lerp(-2.2, -1.2, sh.plant), sh.tuck);
       m['knee' + side].rotation.y = lerp(m['knee' + side].rotation.y, lerp(2.3, 1.75, sh.plant), sh.tuck);
@@ -2348,7 +2433,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   }
   function endTurn() {
     S.turnU = null; S.turnArms = null; S.trailReset = true;
-    if (turnScratch.joint) turnScratch.joint.visible = false;
+    showTurnTorso(turnScratch, false);
     if (S.m) S.m.chest.position.x = S.m.chest.position.y = 0;
     if (S.m) S.m.motion = null;
   }
