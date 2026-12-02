@@ -2475,6 +2475,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       // The touch rings the surface and the push throws a burst of air from the feet.
       if (fx && foot) {
         if (!S.touched && u >= 0.5) { S.touched = true; ripple(fx, foot.x, foot.y, 0.012); }
+        // The drive off the wall rings the surface again, harder than the touch.
+        if (!S.pushed && u >= 0.7) { S.pushed = true; ripple(fx, foot.x, foot.y, 0.03); }
         if (u > 0.5 && u < 0.78) {
           for (let i = spawnCount(u < 0.62 ? 1 : 3); i > 0; i--) {
             emit(fx.bubbles, foot.x - nx * 0.05 + rand(-0.05, 0.05), foot.y + rand(-0.1, 0.1), foot.z + rand(-0.05, 0.05),
@@ -2488,7 +2490,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   const TURN_FEET = 1.8;  // head to feet in a streamline: where the wall is when the turn ends (race.js FLIP)
   function startTurn(ahead, push) {
     S.turnPush = push > 0 ? push : null;
-    S.touched = false;
+    S.touched = false; S.pushed = false;
     S.turnV0 = S.m?.motion?.speed ?? S.params?.speed;
     S.turnWall0 = HEAD_X + Math.max(0, ahead ?? 0);
     S.turnFrom = S.lastArms;
@@ -2519,6 +2521,16 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     }
     if (L.mode === 'glide') {
       L.t += scaled;
+      // A fine stream of air off the hips as the push-off carries the swimmer clear, thinning as the glide slows.
+      const gw = 1 - L.t / 1.2, gm = S.m;
+      if (gw > 0 && scaled > 0 && gm?.fx && gm.pelvis && turnScratch.v) {
+        gm.pelvis.getWorldPosition(turnScratch.v);
+        const v = turnScratch.v;
+        for (let i = spawnCount(150 * gw * scaled); i > 0; i--) {
+          emit(gm.fx.bubbles, v.x + rand(-0.08, 0.08), v.y + rand(-0.12, 0.12), Math.min(-0.03, v.z + rand(-0.06, 0.06)),
+            rand(-0.2, 0.1), rand(-0.1, 0.1), rand(0.3, 0.9), rand(1.2, 2.2));
+        }
+      }
       // A push-off slowing as a kicked streamline does, then strokes again from the arms' HOLD.
       S.raceStream = L.t < 1.8 ? Math.max(P.speed, TURN_PUSH * P.speed / (1 + L.t / 0.9)) : 0;
       if (!S.raceStream) L.mode = 'swim';
