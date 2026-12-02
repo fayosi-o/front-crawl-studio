@@ -487,4 +487,5 @@ html { scroll-padding-top: calc(var(--lc-header-height) + 12px); }
 .lc-trace .mean { stroke: rgba(231, 240, 234, 0.45); stroke-width: 0.6; stroke-dasharray: 4 3; }
 .lc-trace .lc-trace-marker { stroke: #fff; stroke-width: 1.2; }
 .lc-trace-text { font-size: 0.7rem; color: var(--lc-muted); margin-top: 6px; line-height: 1.4; }
-.lc-race-splits { color: var(--lc-text); max-height: 140px; overflow-y: auto; }
+/* race.js sizes it for the whole race up front: a new split row would otherwise shrink the race scene mid-turn. */
+.lc-race-splits { color: var(--lc-text); max-height: 140px; flex: none; overflow-y: auto; }

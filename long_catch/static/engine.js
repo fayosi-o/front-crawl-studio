@@ -2507,6 +2507,17 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 1.1), dark);
     bar.position.set(-0.45, 0, FLOOR_Z + 0.02);
     wall.add(block, pad, lip, shade, stem, bar);
+    // A camera behind the wall's face (the orbit camera ahead of the swimmer, the Front view) sees the turn through
+    // a faint wall instead of a solid block. Decided per camera as each view renders, so the other views keep it solid.
+    const eye = new THREE.Vector3();
+    for (const mesh of [block, pad, lip, shade]) {
+      mesh.material.transparent = true;
+      mesh.onBeforeRender = (renderer, scene, camera) => {
+        const behind = wall.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld)).x > 0;
+        mesh.material.opacity = behind ? 0.16 : 1;
+        mesh.material.depthWrite = !behind;
+      };
+    }
     wall.visible = false;
     group.add(rival, wall);
     S.el.scene.add(group);

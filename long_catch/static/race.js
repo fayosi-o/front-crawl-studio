@@ -82,9 +82,12 @@ window.LongCatchRace = (() => {
   }
 
   // Splits: one row per length, a column per swimmer and the gap; the faster time is highlighted once both are in.
+  const SPLIT_ROW = 23;  // px per row of the splits table (app.css)
   function drawSplits(lanes) {
     const box = node('.lc-race-splits');
     if (!box) return;
+    // Room for the header and every length from the start, so the scene above keeps its size as rows arrive.
+    box.style.height = `${SPLIT_ROW * (lanes[0].profile.splits.length + 1)}px`;
     const passed = lanes.map(lane => lane.profile.splits.filter(t => t <= R.elapsed + 1e-9).length);
     const key = `${R.config.distance}|${lanes.length}|${passed.join(',')}`;
     if (key === shown.splits) return;
