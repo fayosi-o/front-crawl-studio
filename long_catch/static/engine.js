@@ -2218,6 +2218,9 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       chin: ease(u, 0, 0.18) * (1 - ease(u, 0.6, 0.8)),
       still: ease(u, 0, 0.15),
       plant: ease(u, 0.38, 0.52),  // the tuck opens a little so the feet reach for the wall
+      // Feet: pointed in the tuck, flexed flat onto the wall for the plant, pointed again as the legs drive off.
+      ankle: lerp(lerp(0.5, -0.3, ease(u, 0.38, 0.5)), 0.7, ease(u, 0.72, 0.84)),
+      footW: ease(u, 0.08, 0.2) * (1 - ease(u, 0.88, 1)),
       depth: (0.18 * ease(u, 0.1, 0.35) + 0.22 * ease(u, 0.35, 0.5)) * (1 - ease(u, 0.72, 1)),
     };
   }
@@ -2259,11 +2262,12 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // Steady through the turn: no roll or breath, the chin on the chest, hips and knees folded tight.
     for (const part of [m.chest, m.pelvis, m.head]) part.rotation.x *= 1 - sh.still;
     m.head.rotation.y += 0.65 * sh.chin;
-    m.chest.rotation.y += 0.4 * sh.tuck;  // the spine curls into the ball
+    m.chest.rotation.y += 0.4 * sh.tuck;  // the spine curls into the ball,
+    m.pelvis.rotation.y += 0.25 * sh.tuck;  // the lower back with it
     for (const side of ['R', 'L']) {
       m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, lerp(-2.5, -1.35, sh.plant), sh.tuck);
       m['knee' + side].rotation.y = lerp(m['knee' + side].rotation.y, lerp(2.6, 1.75, sh.plant), sh.tuck);
-      m['ankle' + side].rotation.y = lerp(m['ankle' + side].rotation.y, 0.5, sh.tuck);
+      m['ankle' + side].rotation.y = lerp(m['ankle' + side].rotation.y, sh.ankle, sh.footW);
     }
     // The body tumbles about its hips: Rz(yaw) Ry(pitch) Rx(roll).
     t.q.setFromEuler(t.e.set(sh.roll, sh.pitch, sh.yaw, 'ZYX'));

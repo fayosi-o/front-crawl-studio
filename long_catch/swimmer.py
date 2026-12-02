@@ -285,8 +285,10 @@ class SwimmerBuilder:
             strap.scale(0.5, 1, 1).rotate(0, math.pi / 2, 0).move(0.035, 0, 0.022)
 
     def _pelvis(self) -> None:
-        """Hips in suit colour."""
-        ellipsoid(0.16, 0.165, 0.12, self.colors.suit).move(-0.02, 0, 0)
+        """Hips in suit colour, with a suit-coloured hinge over the waist so a curled back never opens a gap."""
+        suit = self.colors.suit
+        ellipsoid(0.15, 0.155, 0.11, suit).move(-0.02, 0, 0)
+        ellipsoid(0.11, 0.125, 0.095, suit).move(0.05, 0, 0)
 
     def _leg(self, side: str, sign: int) -> None:
         """Nested hip -> knee -> ankle groups, pointing back (-x) from the pelvis."""
@@ -294,6 +296,8 @@ class SwimmerBuilder:
         with self._register('leg' + side, ui.scene.group().move(-0.08, sign * b.hip_y, 0)):
             ui.scene.sphere(0.073, 32, 20).material(self.colors.suit)
             limb_x(b.thigh, 0.072, 0.045, skin, direction=-1)
+            # Jammer-style trunks: the suit runs a third of the way down each thigh, a hair wider than the skin.
+            limb_x(0.15, 0.079, 0.066, self.colors.suit, direction=-1)
             with self._register('knee' + side, ui.scene.group().move(-b.thigh, 0, 0)):
                 ui.scene.sphere(0.046, 28, 18).material(skin)
                 limb_x(b.shin, 0.046, 0.026, skin, direction=-1)
