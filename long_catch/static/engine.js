@@ -1502,6 +1502,27 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     paint(m['thumb' + side], a.under, slipness);
   }
 
+  // Through a flip turn each arm goes between two finished poses: from where the stroke left it to the hip pose, then
+  // from the hip pose to the streamline. The shoulder and elbow rotations are blended directly (slerp), so the arm
+  // swings the short way in one smooth motion. Solving the pose along the stroke path instead let the elbow's bend
+  // direction flip mid-sweep, which whipped the shoulder and twisted the wrist.
+  function poseTurnArm(m, side, a, P, F, slipness, bodyRoll, pitch) {
+    const u = S.turnU, hip = (P.exit ?? 0.74) - 0.04, t = turnScratch.arm ||= {};
+    const sc = t[side] ||= { sh: new THREE.Quaternion(), el: new THREE.Quaternion() };
+    const armAt = ph => arm(underwater(strokePhase(ph, P), P), P, F);
+    const from = S.turnFrom?.[side === 'R' ? 0 : 1] ?? hip;
+    const [ph0, ph1, k] = u < 0.45 ? [from, hip, ease5(u, 0, 0.36)] : [hip, HOLD, ease5(u, 0.45, 0.76)];
+    const sh = m['sh' + side], el = m['el' + side], wr = m['wr' + side];
+    poseArm(m, side, armAt(ph0), P, slipness, bodyRoll, pitch);
+    sc.sh.copy(sh.quaternion); sc.el.copy(el.quaternion);
+    const x0 = sh.position.x, tw0 = wr.rotation.x, wa0 = wr.rotation.y;
+    poseArm(m, side, armAt(ph1), P, slipness, bodyRoll, pitch);
+    sh.quaternion.copy(sc.sh.slerp(sh.quaternion, k));
+    el.quaternion.copy(sc.el.slerp(el.quaternion, k));
+    sh.position.x = lerp(x0, sh.position.x, k);
+    wr.rotation.set(lerp(tw0, wr.rotation.x, k), lerp(wa0, wr.rotation.y, k), 0);
+  }
+
   // Two-beat kick, per leg: a quick downbeat from a slightly bent knee that snaps straight, then a
   // slow, relaxed upbeat while the body glides. q is the time since this leg's downbeat began.
   const TWO_BEAT = {
@@ -1899,8 +1920,13 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const slipness = slipShare(PL), slipR = slipShare(PR);
     m.slip = {R: slipR, L: slipness};
     m.grip = {R: gripOf(PR, slipR), L: gripOf(PL, slipness)};
-    poseArm(m, 'R', right, PR, slipR, bodyRoll, pitch);
-    poseArm(m, 'L', left, PL, slipness, bodyRoll, pitch);
+    if (turning) {
+      poseTurnArm(m, 'R', right, PR, F, slipR, bodyRoll, pitch);
+      poseTurnArm(m, 'L', left, PL, F, slipness, bodyRoll, pitch);
+    } else {
+      poseArm(m, 'R', right, PR, slipR, bodyRoll, pitch);
+      poseArm(m, 'L', left, PL, slipness, bodyRoll, pitch);
+    }
     poseLegs(m, P, F, st, body);
     dolphinKick(m, scaled, !turning && S.raceStream > 0);
     moveThroughWater(m, P, scaled, slipness, breath, previousX, resetMotion);
@@ -2592,9 +2618,9 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // Wall: tiled end wall from the floor to just above the surface, with a dark touch pad on its face.
     const wall = new THREE.Group();
     const WALL_W = 4.4;  // wider than the floor, so the pool ends square at the wall with no gap at the sides
-    const block = new THREE.Mesh(new THREE.BoxGeometry(0.4, WALL_W, -FLOOR_Z + 0.3),
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.12, WALL_W, -FLOOR_Z + 0.3),  // thin: a thick deck slab only blocks the Top and Orbit views
       new THREE.MeshLambertMaterial({ color: 0x8fb0b8, emissive: 0x16262c }));
-    block.position.set(0.2, 0, (FLOOR_Z + 0.3) / 2);
+    block.position.set(0.06, 0, (FLOOR_Z + 0.3) / 2);
     const pad = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.4, 0.9),
       new THREE.MeshLambertMaterial({ color: 0x35606d, emissive: 0x0f1f26 }));
     pad.position.set(-0.015, 0, -0.25);
