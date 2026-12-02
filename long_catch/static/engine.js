@@ -2330,7 +2330,9 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (t.tube) { t.tube.parent?.remove(t.tube); t.tube.geometry.dispose(); }
     t.m = m;
     const trunk = m.chest.children.filter(c => c.isMesh);
-    t.hide = [...trunk.slice(0, 3), m.pelvis.children.find(c => c.isMesh)].filter(Boolean);
+    // The waistband ring goes too: round the straight pelvis it would hang loose off the curled back.
+    const band = m.pelvis.children.find(c => c.isMesh && /Torus/.test(c.geometry?.type || ''));
+    t.hide = [...trunk.slice(0, 3), m.pelvis.children.find(c => c.isMesh), band].filter(Boolean);
     t.shown = null;
     t.out = [];
     for (let k = 0; k < TORSO_RINGS; k++) t.out.push(torsoOutline(lerp(TORSO_TOP, TORSO_LOW, k / (TORSO_RINGS - 1))));
@@ -2581,11 +2583,32 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     stem.position.set(-1.75, 0, FLOOR_Z + 0.02);
     const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 1.1), dark);
     bar.position.set(-0.45, 0, FLOOR_Z + 0.02);
-    wall.add(block, pad, lip, shade, stem, bar);
+    // Tile joints on the face, and the black lane line down it ending in a cross at the foot of the wall, so a push
+    // has something to read against and the T on the floor carries up the wall.
+    const wallH = -FLOOR_Z + 0.3, tileCanvas = document.createElement('canvas');
+    tileCanvas.width = tileCanvas.height = 64;
+    const tg = tileCanvas.getContext('2d');
+    tg.fillStyle = '#a9c6cd'; tg.fillRect(0, 0, 64, 64);
+    tg.fillStyle = '#6e8f98'; tg.fillRect(0, 0, 64, 3); tg.fillRect(0, 0, 3, 64);
+    const tileTex = new THREE.CanvasTexture(tileCanvas);
+    tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
+    tileTex.anisotropy = 4;
+    tileTex.repeat.set(wallH / 0.25, 2.6 / 0.25);
+    const tiles = new THREE.Mesh(new THREE.PlaneGeometry(wallH, 2.6), new THREE.MeshLambertMaterial({ map: tileTex, emissive: 0x16262c }));
+    tiles.rotation.y = -Math.PI / 2;
+    tiles.position.set(-0.002, 0, (FLOOR_Z + 0.3) / 2);
+    const lineLen = -0.7 - (FLOOR_Z + 0.25);
+    const laneLine = new THREE.Mesh(new THREE.PlaneGeometry(lineLen, 0.2), dark);
+    laneLine.rotation.y = -Math.PI / 2;
+    laneLine.position.set(-0.004, 0, FLOOR_Z + 0.25 + lineLen / 2);
+    const laneCross = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.5), dark);
+    laneCross.rotation.y = -Math.PI / 2;
+    laneCross.position.set(-0.004, 0, FLOOR_Z + 0.25);
+    wall.add(block, tiles, laneLine, laneCross, pad, lip, shade, stem, bar);
     // A camera behind the wall's face (the orbit camera ahead of the swimmer, the Front view) sees the turn through
     // a faint wall instead of a solid block. Decided per camera as each view renders, so the other views keep it solid.
     const eye = new THREE.Vector3();
-    for (const mesh of [block, pad, lip, shade]) {
+    for (const mesh of [block, tiles, laneLine, laneCross, pad, lip, shade]) {
       mesh.material.transparent = true;
       mesh.onBeforeRender = (renderer, scene, camera) => {
         const behind = wall.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld)).x > 0;
