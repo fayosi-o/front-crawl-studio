@@ -2258,15 +2258,33 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const u = S.turnU;
     if (u == null || !THREE) return;
     const t = turnScratch, sh = turnShape(u), body = m.chest.parent, sc = P.scale || 1;
-    if (!t.q) { t.q = new THREE.Quaternion(); t.e = new THREE.Euler(); t.v = new THREE.Vector3(); t.pivot = new THREE.Vector3(); }
+    if (!t.q) {
+      t.q = new THREE.Quaternion(); t.e = new THREE.Euler(); t.v = new THREE.Vector3(); t.pivot = new THREE.Vector3();
+      t.a = new THREE.Vector3(); t.b = new THREE.Vector3();
+      // A skin ball over the waist joint: when the back rounds, it fills the wedge that opens between chest and hips.
+      const skin = m.chest.children.find(c => c.isMesh)?.material;
+      t.joint = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), skin ? skin.clone() : new THREE.MeshLambertMaterial({ color: 0xd9b89a }));
+      t.joint.scale.set(0.1, 0.13, 0.095);
+      m.chest.parent.add(t.joint);
+    }
     // Steady through the turn: no roll or breath, the chin on the chest, hips and knees folded tight.
     for (const part of [m.chest, m.pelvis, m.head]) part.rotation.x *= 1 - sh.still;
     m.head.rotation.y += 0.65 * sh.chin;
-    m.chest.rotation.y += 0.4 * sh.tuck;  // the spine curls into the ball,
-    m.pelvis.rotation.y += 0.25 * sh.tuck;  // the lower back with it
+    // The back rounds into the ball: the chest curls forward about its waist end and the hips curl the other way
+    // (both ends of the spine move toward the belly), with the hips chained to the curled chest.
+    m.chest.position.x = m.chest.position.y = 0;
+    t.a.set(-0.3, 0, 0).applyQuaternion(m.chest.quaternion);
+    m.chest.rotation.y += 0.8 * sh.tuck;
+    t.b.set(-0.3, 0, 0).applyQuaternion(m.chest.quaternion);
+    m.chest.position.add(t.a.sub(t.b));
+    m.pelvis.rotation.y -= 0.5 * sh.tuck;
+    m.pelvis.position.lerp(t.b.set(-0.36, 0, 0).applyQuaternion(m.chest.quaternion).add(m.chest.position), sh.tuck);
+    t.joint.visible = sh.tuck > 0.02;
+    t.joint.position.copy(t.b.set(-0.33, 0, 0).applyQuaternion(m.chest.quaternion).add(m.chest.position));
+    t.joint.quaternion.copy(m.chest.quaternion).slerp(m.pelvis.quaternion, 0.5);
     for (const side of ['R', 'L']) {
-      m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, lerp(-2.5, -1.35, sh.plant), sh.tuck);
-      m['knee' + side].rotation.y = lerp(m['knee' + side].rotation.y, lerp(2.6, 1.75, sh.plant), sh.tuck);
+      m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, lerp(-2.2, -1.2, sh.plant), sh.tuck);
+      m['knee' + side].rotation.y = lerp(m['knee' + side].rotation.y, lerp(2.3, 1.75, sh.plant), sh.tuck);
       m['ankle' + side].rotation.y = lerp(m['ankle' + side].rotation.y, sh.ankle, sh.footW);
     }
     // The body tumbles about its hips: Rz(yaw) Ry(pitch) Rx(roll).
@@ -2330,6 +2348,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   }
   function endTurn() {
     S.turnU = null; S.turnArms = null; S.trailReset = true;
+    if (turnScratch.joint) turnScratch.joint.visible = false;
+    if (S.m) S.m.chest.position.x = S.m.chest.position.y = 0;
     if (S.m) S.m.motion = null;
   }
   // Studio turns: the engine counts its own lengths from the distance swum, shows the wall over the last
