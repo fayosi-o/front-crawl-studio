@@ -169,6 +169,13 @@ async page => {
       };
       assert(tilt(0) > 0.99 && tilt(0.5) < -0.9, 'Flip turn does not put the swimmer on the back');
       assert(tilt(1) > 0.99, 'Flip turn does not end in the normal pose');
+      // Through the plant and push the wall face stays at the feet: never inside the legs, never a hand's width off.
+      engine.setTurn(0.62, 0.3); engine.advance(0);
+      let wallMark = null; scene.scene.traverse(o => { if (o.name === 'lc-race-marks') wallMark = o.children[1]; });
+      const face = [-Math.cos(wallMark.rotation.z), -Math.sin(wallMark.rotation.z)], at = body.position.clone();
+      let clear = 9;
+      body.traverse(c => { if (c.isMesh && c.visible) { c.getWorldPosition(at); clear = Math.min(clear, (at.x - wallMark.position.x) * face[0] + (at.y - wallMark.position.y) * face[1]); } });
+      assert(clear > -0.01 && clear < 0.08, `Flip turn feet are ${clear.toFixed(3)} m from the wall`);
       engine.setTurn(null); engine.advance(0);
       assert(Math.abs(engine.step(0) - phase) < 1e-9, 'Flip turn moved the stroke clock');
       const kickSummary = kicks.map(({beats, still, moderate, strong, knees}) => ({

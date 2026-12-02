@@ -29,7 +29,9 @@ These instructions are platform-neutral. Windows notes are at the end;
   At each wall `race.js` also runs a flip turn through `setTurn(u)` (from `TURN_LEAD` before the touch to the end of
   `turnS`); the engine's `turnPose` tumbles the body about its hips, swings the tucked ball and the wall round together
   (pitch, yaw and roll of half a turn each make the normal pose again) and pushes off on the back into the streamline.
-  It is visual only and holds the stroke clock. The studio's **Flip turns** switch (`ViewState.turns`) runs the same
+  The wall face is pinned to the feet while they are on it, the push starts at the speed the profile resumes with
+  (`setTurn(u, ahead, push)`), and `dolphinKick` runs whenever `raceStream` holds the swimmer streamlined (after a dive
+  or a wall). It is visual only and holds the stroke clock. The studio's **Flip turns** switch (`ViewState.turns`) runs the same
   turn every 25 m from the engine's own distance (`studioTurns`).
   `tests/browser_speed.js` checks the engine's average speed against the estimate for every rhythm.
 - `long_catch/static/engine.js` owns the live cycle phase and every per-frame

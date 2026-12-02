@@ -1839,6 +1839,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     poseArm(m, 'R', right, PR, slipR, bodyRoll, pitch);
     poseArm(m, 'L', left, PL, slipness, bodyRoll, pitch);
     poseLegs(m, P, F, st, body);
+    dolphinKick(m, scaled, !turning && S.raceStream > 0);
     moveThroughWater(m, P, scaled, slipness, breath, previousX, resetMotion);
     turnPose(m, P);
 
@@ -2221,7 +2222,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     };
   }
   function turnSpeed(u, P) {
-    return (S.turnV0 ?? P.speed) * (1 - ease(u, 0.05, 0.4)) + TURN_PUSH * P.speed * ease(u, 0.68, 0.8);
+    return (S.turnV0 ?? P.speed) * (1 - ease(u, 0.05, 0.4)) + (S.turnPush ?? TURN_PUSH * P.speed) * ease(u, 0.68, 0.8);
   }
   // Arms: each runs (the short way) to the hip as the last stroke ends, stays at the side through the
   // somersault, then reaches forward along the pull path in reverse, past the face, into the streamline.
@@ -2233,6 +2234,22 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     };
     return [arm(from[0]), true, arm(from[1]), true];
   }
+  // Streamlined under water (off the block or a wall) the swimmer kicks dolphin: a wave runs down the body from
+  // the chest, the legs together. It fades in and out so the flutter and the stroke blend back in.
+  function dolphinKick(m, dt, on) {
+    S.dolphin = clamp((S.dolphin ?? 0) + (on ? 1 : -1) * 6 * Math.max(dt, 1 / 60), 0, 1);
+    const w = smooth(S.dolphin);
+    if (w <= 0) return;
+    if (dt > 0) S.dolT = (S.dolT || 0) + dt;
+    const ph = 2 * Math.PI * 2.4 * (S.dolT || 0), wave = lag => Math.sin(ph - lag);
+    m.chest.rotation.y += w * 0.1 * wave(0);
+    m.pelvis.rotation.y += w * 0.12 * wave(0.7);
+    for (const side of ['R', 'L']) {
+      m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, 0.17 * wave(1.3) - 0.12, w);
+      m['knee' + side].rotation.y = lerp(m['knee' + side].rotation.y, 0.35 * (0.5 + 0.5 * wave(2)), w);
+      m['ankle' + side].rotation.y = lerp(m['ankle' + side].rotation.y, 0.35 * wave(2.5), w);
+    }
+  }
   const turnScratch = {};
   function turnPose(m, P) {
     const u = S.turnU;
@@ -2242,6 +2259,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // Steady through the turn: no roll or breath, the chin on the chest, hips and knees folded tight.
     for (const part of [m.chest, m.pelvis, m.head]) part.rotation.x *= 1 - sh.still;
     m.head.rotation.y += 0.65 * sh.chin;
+    m.chest.rotation.y += 0.4 * sh.tuck;  // the spine curls into the ball
     for (const side of ['R', 'L']) {
       m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, lerp(-2.5, -1.35, sh.plant), sh.tuck);
       m['knee' + side].rotation.y = lerp(m['knee' + side].rotation.y, lerp(2.6, 1.75, sh.plant), sh.tuck);
@@ -2267,9 +2285,40 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     k.wall.visible = true;
     k.wall.position.set(wx, y * (1 - end), 0);
     k.wall.rotation.z = sh.yaw;
+    // While the feet are on it the face sits exactly at the feet, whatever the legs are doing.
+    const grip = ease(u, 0.44, 0.5) * (1 - ease(u, 0.82, 0.88));
+    if (grip > 0) {
+      const nx = Math.cos(sh.yaw), ny = Math.sin(sh.yaw);
+      let far = -9, foot = null;
+      for (const side of ['R', 'L']) {
+        m['leg' + side].traverse(c => {
+          if (!c.isMesh) return;
+          c.getWorldPosition(t.v);
+          const d = t.v.x * nx + t.v.y * ny;
+          if (d > far) { far = d; foot = t.foot ||= new THREE.Vector3(); foot.copy(t.v); }
+        });
+      }
+      const gap = far + TURN_FOOT_R - (k.wall.position.x * nx + k.wall.position.y * ny);
+      k.wall.position.x += nx * gap * grip;
+      k.wall.position.y += ny * gap * grip;
+      // The touch rings the surface and the push throws a burst of air from the feet.
+      const fx = m.fx;
+      if (fx && foot) {
+        if (!S.touched && u >= 0.5) { S.touched = true; ripple(fx, foot.x, foot.y, 0.012); }
+        if (u > 0.5 && u < 0.78) {
+          for (let i = spawnCount(u < 0.62 ? 1 : 3); i > 0; i--) {
+            emit(fx.bubbles, foot.x - nx * 0.05 + rand(-0.05, 0.05), foot.y + rand(-0.1, 0.1), foot.z + rand(-0.05, 0.05),
+              -nx * rand(0.2, 0.9), rand(-0.3, 0.3), rand(0.1, 0.5), rand(1, 2));
+          }
+        }
+      }
+    }
   }
+  const TURN_FOOT_R = 0.04;  // a toe's radius: the centres stop this far from the wall face
   const TURN_FEET = 1.8;  // head to feet in a streamline: where the wall is when the turn ends (race.js FLIP)
-  function startTurn(ahead) {
+  function startTurn(ahead, push) {
+    S.turnPush = push > 0 ? push : null;
+    S.touched = false;
     S.turnV0 = S.m?.motion?.speed ?? S.params?.speed;
     S.turnWall0 = HEAD_X + Math.max(0, ahead ?? 0);
     S.turnFrom = S.lastArms;
@@ -2299,7 +2348,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (L.mode === 'glide') {
       L.t += scaled;
       // A push-off slowing as a kicked streamline does, then strokes again from the arms' HOLD.
-      S.raceStream = L.t < 1.4 ? Math.max(P.speed, TURN_PUSH * P.speed / (1 + L.t / 0.9)) : 0;
+      S.raceStream = L.t < 1.8 ? Math.max(P.speed, TURN_PUSH * P.speed / (1 + L.t / 0.9)) : 0;
       if (!S.raceStream) L.mode = 'swim';
       const since = S.offset - L.start - TURN_FEET;
       placeWall(since < 6 ? -TURN_FEET - since : null);
@@ -2338,7 +2387,17 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const pad = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.2, 0.9),
       new THREE.MeshLambertMaterial({ color: 0x14232b }));
     pad.position.set(-0.015, 0, -0.25);
-    wall.add(block, pad);
+    // Gutter lip at the surface, a shadow just below it, and the black T on the floor that ends at the wall.
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 0.05), new THREE.MeshLambertMaterial({ color: 0xe9f1f2 }));
+    lip.position.set(-0.04, 0, 0.02);
+    const shade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 2.6, 0.1), new THREE.MeshLambertMaterial({ color: 0x4f7079 }));
+    shade.position.set(-0.006, 0, -0.07);
+    const dark = new THREE.MeshBasicMaterial({ color: 0x0b1419, transparent: true, opacity: 0.85 });
+    const stem = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 0.2), dark);
+    stem.position.set(-1.75, 0, FLOOR_Z + 0.02);
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 1.1), dark);
+    bar.position.set(-0.45, 0, FLOOR_Z + 0.02);
+    wall.add(block, pad, lip, shade, stem, bar);
     wall.visible = false;
     group.add(rival, wall);
     S.el.scene.add(group);
@@ -2382,9 +2441,9 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     },
     setWall(ahead) { placeWall(ahead); },
     // Flip turn progress from the race (0 to 1, null outside a turn) and the wall's distance as it starts.
-    setTurn(u, ahead) {
+    setTurn(u, ahead, push) {
       if (u == null) { if (S.turnU != null) endTurn(); return; }
-      if (S.turnU == null) startTurn(ahead);
+      if (S.turnU == null) startTurn(ahead, push);
       S.turnU = clamp(u, 0, 1);
     },
     bodySpeed() { return S.m?.motion?.speed ?? S.params?.speed ?? 0; },

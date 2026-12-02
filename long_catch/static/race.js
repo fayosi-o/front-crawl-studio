@@ -152,7 +152,7 @@ window.LongCatchRace = (() => {
     const {step, streamline, pace} = lane.profile, k = Math.min(streamline.length - 1, Math.max(0, Math.round(seconds / step)));
     R.engines[i].setRace(streamline[k], pace[k]);
     const turn = turnAt(lane, seconds);
-    R.engines[i].setTurn(turn ? turn.u : null, turn?.ahead);
+    R.engines[i].setTurn(turn ? turn.u : null, turn?.ahead, turn?.push);
   }
 
   // A flip turn at each wall but the last: it starts TURN_LEAD seconds before the touch and ends as the swimmer
@@ -163,7 +163,9 @@ window.LongCatchRace = (() => {
     for (let k = 0; k < splits.length - 1; k++) {
       const from = splits[k] - TURN_LEAD;
       if (seconds >= from && seconds < splits[k] + turnS) {
-        return {u: (seconds - from) / (TURN_LEAD + turnS), ahead: (k + 1) * POOL - distanceAt(lane, from)};
+        // The push-off speed the model starts the next length with, so the animation hands over without a jump.
+        const {step, streamline} = lane.profile, after = Math.min(streamline.length - 1, Math.round((splits[k] + turnS) / step) + 1);
+        return {u: (seconds - from) / (TURN_LEAD + turnS), ahead: (k + 1) * POOL - distanceAt(lane, from), push: streamline[after]};
       }
     }
     return null;
