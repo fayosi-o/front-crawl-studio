@@ -31,6 +31,9 @@ from long_catch.controls import (
 )
 from long_catch.engine import BrowserEngine, engine_script
 from long_catch.model import (
+    BEST_PULSE_GAP,
+    BEST_PULSE_PULL,
+    BEST_PULSE_WIDTH,
     DRILLS,
     FAULTS,
     PHASE_LABELS,
@@ -443,8 +446,14 @@ class LongCatchPage:
     def _build_pulse(self) -> None:
         """Tap stroke: a long glide, then one fast pull on demand (the Stroke button or T)."""
         with ui.row().classes('lc-control-head items-center'):
-            ui.switch('Tap stroke', value=self.view.pulse, on_change=lambda e: self.set_switch('pulse', e.value))
+            self.pulse_switch = ui.switch(
+                'Tap stroke', value=self.view.pulse, on_change=lambda e: self.set_switch('pulse', e.value)
+            )
             ui.element('div').classes('lc-spacer')
+            best = ui.button('Best', on_click=self.apply_best_pulse).props('flat no-caps dense')
+            best.tooltip(
+                'Fewest strokes at about normal speed: 2.5 s gap, full 2× pull, narrow width. Costs near-sprint effort.'
+            )
             tap = ui.button('Stroke', icon='touch_app').props('unelevated no-caps dense').classes('lc-tap')
             tap.on('click', js_handler='() => window.LongCatch && window.LongCatch.tapStroke()')
             self.pulse_tap = tap
@@ -471,6 +480,15 @@ class LongCatchPage:
                     ui.label(high_text)
             self.pulse_sliders[key] = (slider, value, unit)
         self.pulse_hint = ui.label().classes('lc-drill-hint')
+
+    def apply_best_pulse(self) -> None:
+        """The tap stroke that matches a normal stroke's speed with the fewest strokes (see the model's search)."""
+        settings = self.view.settings.with_values(width=BEST_PULSE_WIDTH)
+        self._move_sliders(settings)
+        self.pulse_switch.value = True
+        for key, value in (('pulse_gap', BEST_PULSE_GAP), ('pulse_pull', BEST_PULSE_PULL)):
+            self.pulse_sliders[key][0].value = value
+        self.update(settings=settings, pulse=True, pulse_gap=BEST_PULSE_GAP, pulse_pull=BEST_PULSE_PULL)
 
     def set_pulse(self, key: str, raw: Any, bounds: tuple[float, float, float]) -> None:
         """Tap-stroke gap or pull speed from its slider, kept on the slider's range and notches."""

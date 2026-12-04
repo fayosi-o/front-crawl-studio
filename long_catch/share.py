@@ -9,7 +9,16 @@ from __future__ import annotations
 from dataclasses import fields, replace
 from urllib.parse import parse_qsl, urlencode
 
-from long_catch.model import DRILLS, FAULTS, RHYTHMS, SETTING_RANGES, StrokeSettings, ViewState
+from long_catch.model import (
+    DRILLS,
+    FAULTS,
+    PULSE_GAP_S,
+    PULSE_PULL,
+    RHYTHMS,
+    SETTING_RANGES,
+    StrokeSettings,
+    ViewState,
+)
 
 MAX_LENGTH = 600  # characters: a longer fragment is not one of ours
 
@@ -28,6 +37,8 @@ def encode(view: ViewState) -> str:
         pairs.append(('drill', view.drill))
     if view.rhythm != 'even':
         pairs.append(('rhythm', view.rhythm))
+    if view.pulse:
+        pairs += [('tap', 1), ('gap', f'{view.pulse_gap:g}'), ('pull', f'{view.pulse_pull:g}')]
     return urlencode(pairs, safe=',')
 
 
@@ -53,6 +64,16 @@ def decode(fragment: str, base: ViewState | None = None) -> ViewState:
             view = replace(view, drill=raw)
         elif key == 'rhythm' and raw in RHYTHMS:
             view = replace(view, rhythm=raw)
+        elif key == 'tap' and raw == '1':
+            view = replace(view, pulse=True)
+        elif key in ('gap', 'pull'):
+            field, (low, high) = ('pulse_gap', PULSE_GAP_S) if key == 'gap' else ('pulse_pull', PULSE_PULL)
+            try:
+                number = float(raw)
+            except ValueError:
+                continue
+            if low <= number <= high:
+                view = replace(view, **{field: number})
     try:
         return replace(view, settings=view.settings.with_values(**values)) if values else view
     except ValueError:

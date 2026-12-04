@@ -54,3 +54,14 @@ def test_a_good_value_survives_a_bad_neighbour():
     view = decode('rate=50&catch=banana&faults=flathips,nope')
     assert view.settings.rate == 50 and view.settings.catch == StrokeSettings().catch
     assert view.faults == frozenset({'flathips'})
+
+
+def test_tap_stroke_survives_a_link():
+    from dataclasses import replace
+
+    from long_catch.model import ViewState
+    from long_catch.share import decode, encode
+
+    view = replace(ViewState(), pulse=True, pulse_gap=2.5, pulse_pull=1.8)
+    assert decode(encode(view)) == view
+    assert decode('tap=1&gap=99&pull=x').pulse_gap == ViewState().pulse_gap

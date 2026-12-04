@@ -59,6 +59,11 @@ PULSE_GAP_S = (1.5, 6.0)  # seconds between strokes: 40 down to 10 strokes a min
 PULSE_PULL = (1.0, 2.0)  # pull speed against a normal pull
 PULSE_SLIP = 0.5  # extra slip of a double-speed pull into water with no carry left
 PULSE_GAIN = 0.6  # extra push per stroke of a double-speed pull that holds
+BEST_PULSE_GAP, BEST_PULSE_PULL, BEST_PULSE_WIDTH = (
+    2.5,
+    2.0,
+    10,
+)  # matches a normal stroke's speed in the fewest strokes
 PULSE_ARM_RATE = 42.0  # the arms move at this rate's speed outside the fast pull
 
 # Swimmer height: longer levers cover more distance per stroke for the same effort.
