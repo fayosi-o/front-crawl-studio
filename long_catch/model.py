@@ -309,13 +309,15 @@ def momentum_carry(stroke_rate: float, glide: int = 50, drive: float = PROPULSIV
     return math.exp(-glide_seconds(stroke_rate, glide, drive) / decay)
 
 
-def pulse_slip(carry: float, pull: float) -> float:
+def pulse_slip(carry: float, pull: float, width: int = 35) -> float:
     """Slip (0-1) added by a pull ``pull`` times faster than normal when the body carries ``carry`` of its speed.
 
     Nothing at a normal pull speed. A faster hand needs moving water to grip: with the body still running
-    from the last stroke it holds, after a long coast it mostly stirs the water.
+    from the last stroke it holds, after a long coast it mostly stirs the water. A narrow pull is a short,
+    direct line that holds at speed; a wide one sweeps sideways and spins the water (``width`` in percent).
     """
-    return clamp(PULSE_SLIP * (pull - 1.0) * (1.1 - clamp(carry, 0.0, 1.0)), 0.0, 0.6)
+    line = 0.7 + 0.6 * clamp(width, 0, 100) / 100
+    return clamp(PULSE_SLIP * (pull - 1.0) * (1.1 - clamp(carry, 0.0, 1.0)) * line, 0.0, 0.6)
 
 
 def rate_slip(stroke_rate: float, catch_quality: float) -> float:
@@ -325,19 +327,20 @@ def rate_slip(stroke_rate: float, catch_quality: float) -> float:
     return RATE_SLIP * x * x * clamp(1.15 - catch_quality, 0.0, 1.0)
 
 
-def pull_shape(width: int, depth: int) -> float:
+def pull_shape(width: int, depth: int, pull: float = 1.0) -> float:
     """Share (0–1) of the hold that the pull's shape keeps; ``width`` and ``depth`` in percent.
 
     The high-elbow "power diamond" under the body holds best. A hand wide of the shoulder sweeps
     sideways, a deep straight arm presses down before it pushes back, and the extremes (a hand
-    crossing far under the body, or one held tight against it) lose a little too.
+    crossing far under the body, or one held tight against it) lose a little too. A faster pull
+    (``pull``, the tap stroke) makes a wide sweep cost more.
     """
     w, d = width / 100, depth / 100
     wide = max(0.0, (w - 0.5) / 0.5) ** 2
     narrow = max(0.0, (0.15 - w) / 0.15) ** 2
     deep = max(0.0, (d - 0.7) / 0.3) ** 2
     shallow = max(0.0, (0.3 - d) / 0.3) ** 2
-    return 1.0 - 0.14 * wide - 0.05 * narrow - 0.10 * deep - 0.06 * shallow
+    return 1.0 - 0.14 * pull * wide - 0.05 * narrow - 0.10 * deep - 0.06 * shallow
 
 
 def roll_drag(roll: float) -> float:
@@ -863,7 +866,7 @@ def effective_hold(
     slip = settings.slip / 100 + sum(FAULTS[k].slip for k in faults) + rate_slip(settings.rate, catch)
     if pull != 1.0:
         drive = drive_seconds(path_length(settings.rate), 'earlyexit' in faults, 'rushing' in faults) / pull
-        slip += pulse_slip(momentum_carry(settings.rate, settings.glide, drive), pull)
+        slip += pulse_slip(momentum_carry(settings.rate, settings.glide, drive), pull, settings.width)
     return catch, clamp(slip, 0.0, 1.0)
 
 
@@ -882,7 +885,7 @@ def _stroke(settings: StrokeSettings, faults: frozenset[str], pull: float = 1.0)
     """
     s = settings
     catch, slip = effective_hold(s, faults, pull)
-    hold = clamp(0.6 * catch + 0.4 * (1.0 - slip), 0.0, 1.0) * pull_shape(s.width, s.depth)
+    hold = clamp(0.6 * catch + 0.4 * (1.0 - slip), 0.0, 1.0) * pull_shape(s.width, s.depth, pull)
     # Drive multiplies the hold rather than adding to it.
     # A loose core leaks part of the pull into twisting the trunk (see ``core`` in the engine).
     connection = (0.7 + 0.3 * s.drive / 100) * (0.6 + 0.4 * s.core / 100)

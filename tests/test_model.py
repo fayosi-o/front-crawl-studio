@@ -879,3 +879,14 @@ def test_tap_stroke_fewer_strokes_and_its_curve_matches_the_estimate():
     assert m.strokes_per_25 < ViewState().metrics().strokes_per_25
     curve = speed_curve(v.stroke_settings(), v.faults, v.rhythm_times(), v.surge(), v.pull())
     assert curve.mean == pytest.approx(m.speed, rel=0.02)
+
+
+def test_tap_stroke_narrow_pull_holds_better_and_normal_stroke_is_unchanged():
+    from long_catch.model import StrokeSettings, ViewState
+
+    def slip(width, pulse=True):
+        s = StrokeSettings(width=width)
+        return ViewState(settings=s, pulse=pulse, pulse_gap=3.0, pulse_pull=2.0).effective_hold()[1]
+
+    assert slip(10) < slip(35) < slip(100)
+    assert slip(10, False) == slip(100, False)

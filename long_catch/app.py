@@ -684,6 +684,7 @@ class LongCatchPage:
                 if slip < 0.25
                 else 'too little moving water, so the hand mostly spins it.'
             )
+            + ' A narrow pull holds better at speed.'
         )
 
     def _render_view(self) -> None:
