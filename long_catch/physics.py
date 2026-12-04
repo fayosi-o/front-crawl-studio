@@ -151,7 +151,7 @@ REFERENCE_SPEED = 0.94  # m/s of the default stroke
 ELITE_SPEED = 1.9  # m/s at which a swimmer dives and pushes off at DIVE_SPEED and PUSH_SPEED
 BREAKOUT_RATIO = 1.08  # the swimmer surfaces when the streamline has slowed to this times the swimming speed
 BREAKOUT_MAX_M = 14.0  # the rules' limit, from the start or a turn
-TURN_S = 0.9  # time the swimmer spends at the wall tucking, rotating and pushing off before any progress
+TURN_S = 1.2  # time the swimmer spends at the wall tucking, rotating and pushing off before any progress
 FATIGUE = 0.07  # share of speed lost over 100 m at an all-out effort
 FATIGUE_FROM = 0.35  # effort below which a swimmer does not slow over a race
 
