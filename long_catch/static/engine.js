@@ -774,6 +774,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   // Render at the screen's pixel density, so edges stay crisp on high-DPI displays: capped at 2x, and at 1.5x on touch
   // screens, where the race draws two scenes and a phone's GPU is the first thing to run out.
   function sharpen(renderer) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;  // filmic roll-off, so the bright water and highlights don't clip
     const cap = window.matchMedia?.('(pointer: coarse)').matches ? 1.5 : 2;
     const ratio = Math.min(cap, window.devicePixelRatio || 1);
     if (renderer.getPixelRatio() === ratio) return;
