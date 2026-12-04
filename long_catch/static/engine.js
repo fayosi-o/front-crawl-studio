@@ -471,6 +471,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     for (const k of ['chainR', 'chainL', 'chainPulseR', 'chainPulseL', 'forceR', 'forceL', 'forceDrag',
       'forceRHead', 'forceLHead', 'forceDragHead']) {
       Object.assign(m[k].material, { depthWrite: false, depthTest: false, transparent: true });
+      m[k].material.userData.fades = true;
       m[k].renderOrder = 11;
     }
     m.basePos = m.buoys.map(b => b.position.x);
@@ -771,6 +772,16 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     S.el.scene.fog = new THREE.FogExp2(CONFIG.background, 0.06);
   }
 
+  // NiceGUI makes every scene mesh transparent, even at full opacity. That sends all of them through the sorted,
+  // blended transparent queue, with no early depth rejection. Solid parts go back to the opaque queue.
+  function settleOpaque(scene) {
+    scene.traverse(o => {
+      const mat = o.isMesh && o.material;
+      if (!mat || !mat.isMeshPhongMaterial || !mat.transparent || mat.opacity < 1 || mat.userData.fades) return;
+      mat.transparent = false; mat.depthWrite = true; mat.needsUpdate = true;
+    });
+  }
+
   // Render at the screen's pixel density, so edges stay crisp on high-DPI displays: capped at 2x, and at 1.5x on touch
   // screens, where the race draws two scenes and a phone's GPU is the first thing to run out.
   function sharpen(renderer) {
@@ -871,6 +882,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     for (const mat of new Set(cutMats)) mat.clippingPlanes = [cut];
     sharpen(S.el.renderer);
     setupSheen(m);
+    settleOpaque(scene);
     const pos = m.water.geometry.attributes.position, a = pos.array;
     const fixed = new Float64Array(pos.count), bow = new Float64Array(pos.count), heights = new Float64Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
@@ -2711,6 +2723,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const eye = new THREE.Vector3();
     for (const mesh of [block, tiles, laneLine, laneCross, pad, lip, shade, glow, deep]) {
       mesh.material.transparent = true;
+      mesh.material.userData.fades = true;  // opacity changes per camera: stays in the transparent queue
       mesh.onBeforeRender = (renderer, scene, camera) => {
         const behind = wall.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld)).x > 0;
         const keep = mesh === glow || mesh === deep;  // overlays never write depth
