@@ -1734,7 +1734,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const steps = Math.ceil(dt * 120), h = steps ? dt / steps : 0;
     // The full stroke follows the model's speed curve; other drills keep the hand-force response.
     const curved = (P.drill === 'off' || P.drill === 'fist') && P.speedCurve?.length > 1;
-    const curveSpeed = curved ? curveAt(P.speedCurve, 2 * (S.rtotal ?? S.cycles + S.phase), (P.rhythm || [1]).length || 1) : 0;
+    const at = P.pulse && S.pulse ? Math.min(S.pulsePos, 1.599) : 2 * (S.rtotal ?? S.cycles + S.phase);
+    const curveSpeed = curved ? curveAt(P.speedCurve, at, (P.rhythm || [1]).length || 1) : 0;
     for (let i = 0; i < steps; i++) {
       s.load += (Math.max(0, forward) - s.load) * (1 - Math.exp(-h * P.rate / 240));
       if (turning) s.speed = turnSpeed(S.turnU, P);  // into the wall, still while flipping, then the push
@@ -1804,6 +1805,28 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     m.gaze.material.opacity = 0.4 + 0.5 * Math.min(1, 3 * off);
   }
 
+  // Tap stroke: the clock parks in the glide (one arm long in front at its catch, the other back at the hip)
+  // and runs half a cycle per stroke, on a tap or every P.pulse.gap seconds. The catch sets at normal arm
+  // speed, then the pull and push run P.pulse.pull times faster. S.pulsePos is where the model's speed curve
+  // (one stroke, its pull starting PULL_START * 2 of the way in) stands, counted from the start of this pull.
+  const PULSE_PARK = 0.12, PULSE_CATCH = 0.18;  // park at CATCH_START; the catch runs to PULL_START
+  function pulseClock(P, dt) {
+    const {gap, pull, armRate} = P.pulse, half = 60 / armRate;  // seconds for half a cycle at normal arm speed
+    const u = S.pulse ||= {since: gap, left: wrap(PULSE_PARK - S.phase) % 0.5, tap: false};
+    u.since += dt;
+    if (u.left <= 1e-9 && (u.tap || u.since >= gap)) { u.tap = false; u.since = 0; u.left = 0.5; }
+    let budget = dt;
+    while (budget > 1e-9 && u.left > 1e-9) {
+      const fast = 0.5 - u.left >= PULSE_CATCH, rate = (fast ? pull : 1) * 0.5 / half;  // phase per second
+      const room = fast ? u.left : Math.min(u.left, PULSE_CATCH - (0.5 - u.left));
+      const step = Math.min(room, budget * rate);
+      budget -= step / rate; u.left -= step;
+      const next = S.phase + step;
+      S.cycles += Math.floor(next); S.phase = next % 1;
+    }
+    S.pulsePos = 0.6 + (u.since - 2 * PULSE_CATCH * half) / gap;
+  }
+
   function poseSwimmer(P, m, scaled, resetMotion) {
     // Measure the prescribed stroke in a neutral frame, never the previous steering response.
     const previousX = m.chest.parent.position.x;
@@ -1812,12 +1835,14 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // The swimmer's height scales the whole body about its centre (1 = the 180 cm model).
     m.chest.parent.scale.setScalar(P.scale || 1);
     const turning = S.turnU != null;
-    if (scaled > 0 && !turning) {
+    if (P.pulse && !turning) pulseClock(P, scaled);
+    else if (scaled > 0 && !turning) {
       // A catch-up drill stretches the cycle (cycleScale) so each arm keeps its normal speed.
       const next = S.phase + scaled / ((120 / P.rate) * (P.cycleScale || 1));
       S.cycles += Math.floor(next);
       S.phase = next % 1;
     }
+    if (!P.pulse) S.pulse = null;
     // Exponential settling is stable at any frame rate and freezes with the stroke clock.
     if (!S.ride) S.ride = {height: P.rideHeight, hips: P.hipDrop};
     const settle = 1 - Math.exp(-4 * scaled);
@@ -2270,7 +2295,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
 
   // Shortcuts click the matching buttons so Python stays the single owner of state.
   const SHORTCUTS = {
-    ' ': '.lc-play', ArrowLeft: '.lc-step-back', ArrowRight: '.lc-step-forward', c: '.lc-reset-camera', v: '.lc-split-toggle', p: '.lc-pin-toggle', h: '.lc-dock-toggle',
+    ' ': '.lc-play', ArrowLeft: '.lc-step-back', ArrowRight: '.lc-step-forward', c: '.lc-reset-camera', v: '.lc-split-toggle', p: '.lc-pin-toggle', h: '.lc-dock-toggle', t: '.lc-tap',
   };
   function bindKeys() {
     document.addEventListener('keydown', e => {
@@ -2742,6 +2767,8 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       S.turnU = clamp(u, 0, 1);
     },
     bodySpeed() { return S.m?.motion?.speed ?? S.params?.speed ?? 0; },
+    // Tap stroke: fire the next stroke now (or as soon as the one under way finishes).
+    tapStroke() { if (S.pulse) S.pulse.tap = true; },
     strokeAt() { return 2 * (S.rtotal ?? S.cycles + S.phase); },
     set(params) {
       if (!params.playing) S.seekPausePending = false;

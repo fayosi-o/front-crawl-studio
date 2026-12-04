@@ -35,6 +35,8 @@ from long_catch.model import (
     FAULTS,
     PHASE_LABELS,
     PRESETS,
+    PULSE_GAP_S,
+    PULSE_PULL,
     RHYTHMS,
     SETTING_RANGES,
     TRAIL_SECONDS,
@@ -436,6 +438,45 @@ class LongCatchPage:
             rhythm = ui.toggle(RHYTHM_LABELS, value=self.view.rhythm, on_change=lambda e: self.update(rhythm=e.value))
             rhythm.props('no-caps spread unelevated').classes('lc-segmented lc-rhythm-toggle')
             self.rhythm_hint = ui.label().classes('lc-drill-hint')
+            self._build_pulse()
+
+    def _build_pulse(self) -> None:
+        """Tap stroke: a long glide, then one fast pull on demand (the Stroke button or T)."""
+        with ui.row().classes('lc-control-head items-center'):
+            ui.switch('Tap stroke', value=self.view.pulse, on_change=lambda e: self.set_switch('pulse', e.value))
+            ui.element('div').classes('lc-spacer')
+            tap = ui.button('Stroke', icon='touch_app').props('unelevated no-caps dense').classes('lc-tap')
+            tap.on('click', js_handler='() => window.LongCatch && window.LongCatch.tapStroke()')
+            self.pulse_tap = tap
+        self.pulse_sliders: dict[str, tuple[ui.slider, ui.label, str]] = {}
+        specs = (
+            ('pulse_gap', 'Gap between strokes', PULSE_GAP_S, 0.5, 's', 'quick', 'long glide'),
+            ('pulse_pull', 'Pull speed', PULSE_PULL, 0.1, '×', 'normal', 'rip it'),
+        )
+        for key, label, (lo, hi), step, unit, low_text, high_text in specs:
+            with ui.element('div').classes('lc-control'):
+                with ui.row().classes('lc-control-head'):
+                    ui.label(label).classes('lc-control-label')
+                    ui.element('div').classes('lc-spacer')
+                    value = ui.label().classes('lc-value')
+                slider = ui.slider(
+                    min=lo,
+                    max=hi,
+                    step=step,
+                    value=getattr(self.view, key),
+                    on_change=lambda e, k=key, r=(lo, hi, step): self.set_pulse(k, e.value, r),
+                ).props(f'aria-label="{label}"')
+                with ui.row().classes('lc-control-range'):
+                    ui.label(low_text)
+                    ui.label(high_text)
+            self.pulse_sliders[key] = (slider, value, unit)
+        self.pulse_hint = ui.label().classes('lc-drill-hint')
+
+    def set_pulse(self, key: str, raw: Any, bounds: tuple[float, float, float]) -> None:
+        """Tap-stroke gap or pull speed from its slider, kept on the slider's range and notches."""
+        value = bounded_number(raw, *bounds)
+        if value is not None:
+            self.update(**{key: round(value, 2)})
 
     # ---- state ---------------------------------------------------------------------------------
 
@@ -534,6 +575,7 @@ class LongCatchPage:
         self._render_stats(metrics)
         self._render_coach(metrics)
         self._render_drill()
+        self._render_pulse(metrics)
         self._render_timeline(metrics)
         self._render_view()
         self.engine.set(self.view.render_params(metrics))
@@ -549,7 +591,7 @@ class LongCatchPage:
 
     def _curve(self) -> SpeedCurve:
         v = self.view
-        return speed_curve(v.settings, v.faults, v.rhythm_times(), v.surge())
+        return speed_curve(v.stroke_settings(), v.faults, v.rhythm_times(), v.surge(), v.pull())
 
     def pin_trace(self) -> None:
         """Keep the current curve as a dotted reference, or drop the one already pinned."""
@@ -619,6 +661,30 @@ class LongCatchPage:
                 if rhythm == 'waltz'
                 else ''
             )
+
+    def _render_pulse(self, metrics: Metrics) -> None:
+        """Slider values, enabled state and the trade-off in words."""
+        v = self.view
+        for key, (slider, value, unit) in self.pulse_sliders.items():
+            value.text = f'{getattr(v, key):g}{unit}'
+            self._enable(slider, v.pulse)
+        self._enable(self.pulse_tap, v.pulse)
+        if not v.pulse:
+            self.pulse_hint.text = (
+                'Hold a long glide, then rip one hand through on demand: fewer, faster strokes. '
+                'Press Stroke (or T) to fire early; otherwise it strokes every gap.'
+            )
+            return
+        slip = v.effective_hold()[1]
+        self.pulse_hint.text = (
+            f'{60 / v.pulse_gap:.0f} strokes a minute. The body keeps {metrics.momentum:.0%} of its speed into '
+            f'each catch, so the {v.pulse_pull:g}× pull slips {slip:.0%}: '
+            + (
+                'the water is still moving and the hand holds.'
+                if slip < 0.25
+                else 'too little moving water, so the hand mostly spins it.'
+            )
+        )
 
     def _render_view(self) -> None:
         """Show or hide the second camera; it is created on first use so a single view stays cheap."""

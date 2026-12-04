@@ -78,9 +78,13 @@ def speed_curve(
     faults: frozenset[str] = frozenset(),
     rhythm: tuple[float, ...] = (1.0,),
     surge: tuple[float, float] = (0.0, 0.8),
+    pull: float = 1.0,
 ) -> SpeedCurve:
-    """The body's speed through one group of strokes, with the same average as ``estimate_metrics``."""
-    target = estimate_metrics(settings, faults, rhythm, surge).speed
+    """The body's speed through one group of strokes, with the same average as ``estimate_metrics``.
+
+    ``pull`` above 1 (the tap stroke) squeezes each hand's drive into a shorter, sharper pulse.
+    """
+    target = estimate_metrics(settings, faults, rhythm, surge, pull).speed
     late, at = surge
     stroke_s = 60.0 / settings.rate
     durations = [stroke_s * d for d in rhythm]
@@ -88,7 +92,7 @@ def speed_curve(
     period = sum(durations)
     early, rushed = 'earlyexit' in faults, 'rushing' in faults
     drives = [
-        min(drive_seconds(path_length(settings.rate / d), early, rushed), 1.6 * dur)
+        min(drive_seconds(path_length(settings.rate / d), early, rushed) / pull, 1.6 * dur)
         for d, dur in zip(rhythm, durations, strict=True)
     ]
     # Coasting against quadratic drag: the stroke model's glide decay, scaled for the body's own drag.

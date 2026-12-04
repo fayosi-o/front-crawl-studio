@@ -52,6 +52,15 @@ LONG_STROKE_M = 0.65
 RATE_SLIP_FROM = 50.0
 RATE_SLIP = 0.35
 
+# Tap stroke: strokes on demand, a gap of seconds apart, each pulled faster than normal. A faster hand
+# pushes more water back per stroke, but only if that water is already moving with the body: after a long
+# coast the body has bled speed, so a fast hand meets near-still water and spins it instead (slip).
+PULSE_GAP_S = (1.5, 6.0)  # seconds between strokes: 40 down to 10 strokes a minute
+PULSE_PULL = (1.0, 2.0)  # pull speed against a normal pull
+PULSE_SLIP = 0.5  # extra slip of a double-speed pull into water with no carry left
+PULSE_GAIN = 0.6  # extra push per stroke of a double-speed pull that holds
+PULSE_ARM_RATE = 42.0  # the arms move at this rate's speed outside the fast pull
+
 # Swimmer height: longer levers cover more distance per stroke for the same effort.
 REFERENCE_HEIGHT = 180  # cm
 
@@ -298,6 +307,15 @@ def momentum_carry(stroke_rate: float, glide: int = 50, drive: float = PROPULSIV
         raise ValueError('stroke_rate must be positive')
     decay = GLIDE_DECAY_S * (1.0 - clamp(drag, 0.0, 0.9)) ** 2
     return math.exp(-glide_seconds(stroke_rate, glide, drive) / decay)
+
+
+def pulse_slip(carry: float, pull: float) -> float:
+    """Slip (0-1) added by a pull ``pull`` times faster than normal when the body carries ``carry`` of its speed.
+
+    Nothing at a normal pull speed. A faster hand needs moving water to grip: with the body still running
+    from the last stroke it holds, after a long coast it mostly stirs the water.
+    """
+    return clamp(PULSE_SLIP * (pull - 1.0) * (1.1 - clamp(carry, 0.0, 1.0)), 0.0, 0.6)
 
 
 def rate_slip(stroke_rate: float, catch_quality: float) -> float:
@@ -837,10 +855,15 @@ class StrokeSettings:
         return estimate_metrics(self)
 
 
-def effective_hold(settings: StrokeSettings, faults: frozenset[str] = frozenset()) -> tuple[float, float]:
-    """Catch quality and slip as fractions after hold-type faults and a quick turnover."""
+def effective_hold(
+    settings: StrokeSettings, faults: frozenset[str] = frozenset(), pull: float = 1.0
+) -> tuple[float, float]:
+    """Catch quality and slip as fractions after hold-type faults, a quick turnover and a fast pull."""
     catch = clamp(settings.catch / 100 - sum(FAULTS[k].catch for k in faults), 0.0, 1.0)
     slip = settings.slip / 100 + sum(FAULTS[k].slip for k in faults) + rate_slip(settings.rate, catch)
+    if pull != 1.0:
+        drive = drive_seconds(path_length(settings.rate), 'earlyexit' in faults, 'rushing' in faults) / pull
+        slip += pulse_slip(momentum_carry(settings.rate, settings.glide, drive), pull)
     return catch, clamp(slip, 0.0, 1.0)
 
 
@@ -851,10 +874,14 @@ def surge_effect(late: float, at: float) -> tuple[float, float, float]:
     return SURGE_SLIP * late * early, 1.0 + SURGE_PUSH * late * after, 1.0 + SURGE_EFFORT * late * after
 
 
-def _stroke(settings: StrokeSettings, faults: frozenset[str]) -> tuple[float, float, float, float]:
-    """Hold quality, distance per stroke, momentum carry and work rate (see ``estimate_metrics``)."""
+def _stroke(settings: StrokeSettings, faults: frozenset[str], pull: float = 1.0) -> tuple[float, float, float, float]:
+    """Hold quality, distance per stroke, momentum carry and work rate (see ``estimate_metrics``).
+
+    ``pull`` above 1 is the tap stroke's faster pull: more push per stroke, a shorter drive, more slip
+    into slow water and harder work for the arms.
+    """
     s = settings
-    catch, slip = effective_hold(s, faults)
+    catch, slip = effective_hold(s, faults, pull)
     hold = clamp(0.6 * catch + 0.4 * (1.0 - slip), 0.0, 1.0) * pull_shape(s.width, s.depth)
     # Drive multiplies the hold rather than adding to it.
     # A loose core leaks part of the pull into twisting the trunk (see ``core`` in the engine).
@@ -862,13 +889,14 @@ def _stroke(settings: StrokeSettings, faults: frozenset[str]) -> tuple[float, fl
     length = path_length(s.rate)
     # Metres per stroke at REFERENCE_RATE: a long path carries further only when the hand holds.
     quality = 0.60 + 0.75 * hold * connection - 0.32 * slip + LONG_STROKE_M * length**2 * hold
+    quality *= 1.0 + PULSE_GAIN * (pull - 1.0) * hold
     kick = kick_thrust(s.kick / 100, s.beats, 'kneekick' in faults)
     push = math.prod(1.0 - FAULTS[k].push for k in faults)
     reach = 1.0 + sum(FAULTS[k].reach for k in faults)
     # The pace before the body's drag sets how hard the legs' sinking drags.
     pace = quality * math.sqrt(REFERENCE_RATE / s.rate) * (1.0 + kick) * push * s.height / REFERENCE_HEIGHT
     drag = body_drag(s, faults, pace * s.rate / 60.0)
-    drive = drive_seconds(length, 'earlyexit' in faults, 'rushing' in faults)
+    drive = drive_seconds(length, 'earlyexit' in faults, 'rushing' in faults) / pull
     momentum = momentum_carry(s.rate, s.glide, drive, drag)
     distance_per_stroke = clamp(
         quality
@@ -885,7 +913,7 @@ def _stroke(settings: StrokeSettings, faults: frozenset[str]) -> tuple[float, fl
     )
     speed = distance_per_stroke * s.rate / 60.0
     streamlined = speed / (1.0 - drag) * REFERENCE_HEIGHT / s.height
-    arm_load = 1.0 + PADDLE_EFFORT * ('paddles' in faults)
+    arm_load = (1.0 + PADDLE_EFFORT * ('paddles' in faults)) * pull
     power = work_rate(streamlined, hold, s.rate, s.kick / 100, s.beats, arm_load)
     return hold, distance_per_stroke, momentum, power
 
@@ -920,6 +948,7 @@ def estimate_metrics(
     faults: frozenset[str] = frozenset(),
     rhythm: tuple[float, ...] = (1.0,),
     surge: tuple[float, float] = (0.0, 0.8),
+    pull: float = 1.0,
 ) -> Metrics:
     """Estimate a stroke's efficiency and effort from its settings and active faults.
 
@@ -945,7 +974,7 @@ def estimate_metrics(
     if extra_slip > 0.0:
         settings = replace(settings)
         object.__setattr__(settings, 'slip', settings.slip + 100.0 * extra_slip)
-    hold, distance_per_stroke, momentum, power = _stroke(settings, faults)
+    hold, distance_per_stroke, momentum, power = _stroke(settings, faults, pull)
     if is_uneven(rhythm):
         rows = [_stroke(at_rate(settings, settings.rate / d), faults) for d in rhythm]
         total = sum(rhythm)
@@ -993,9 +1022,17 @@ class ViewState:
     turns: bool = False  # a pool wall every 25 m and a flip turn at each
     drill: DrillName = 'off'
     rhythm: RhythmName = 'even'
+    pulse: bool = False  # tap stroke: one stroke on demand every pulse_gap seconds, pulled pulse_pull times faster
+    pulse_gap: float = 3.0
+    pulse_pull: float = 1.5
 
     def __post_init__(self) -> None:
+        if not PULSE_GAP_S[0] <= self.pulse_gap <= PULSE_GAP_S[1]:
+            raise ValueError(f'pulse_gap={self.pulse_gap} outside {PULSE_GAP_S}')
+        if not PULSE_PULL[0] <= self.pulse_pull <= PULSE_PULL[1]:
+            raise ValueError(f'pulse_pull={self.pulse_pull} outside {PULSE_PULL}')
         for name in (
+            'pulse',
             'playing',
             'split',
             'pressure',
@@ -1030,9 +1067,16 @@ class ViewState:
         faults = self.faults | {key} if active else self.faults - {key}
         return replace(self, faults=frozenset(faults))
 
+    def stroke_settings(self) -> StrokeSettings:
+        """The settings the stroke runs at: in the tap stroke, the rate the gap between strokes sets."""
+        return at_rate(self.settings, 60.0 / self.pulse_gap) if self.pulse else self.settings
+
+    def pull(self) -> float:
+        return self.pulse_pull if self.pulse else 1.0
+
     def effective_hold(self) -> tuple[float, float]:
         """Catch quality and slip as fractions after hold-type faults and a quick turnover."""
-        catch, slip = effective_hold(self.settings, self.faults)
+        catch, slip = effective_hold(self.stroke_settings(), self.faults, self.pull())
         return catch, clamp(slip + surge_effect(*self.surge())[0], 0.0, 1.0)
 
     def surge(self) -> tuple[float, float]:
@@ -1041,19 +1085,20 @@ class ViewState:
 
     def exit_phase(self) -> float:
         """Phase where the hand leaves the water, after the Early exit fault."""
-        return exit_phase(path_length(self.settings.rate), 'earlyexit' in self.faults)
+        return exit_phase(path_length(self.stroke_settings().rate), 'earlyexit' in self.faults)
 
     def metrics(self) -> Metrics:
         """Estimates for the settings with every active fault applied."""
-        return estimate_metrics(self.settings, self.faults, self.rhythm_times(), self.surge())
+        return estimate_metrics(self.stroke_settings(), self.faults, self.rhythm_times(), self.surge(), self.pull())
 
     def rhythm_times(self) -> tuple[float, ...]:
         """Relative stroke times of the rhythm in use: only drills where both arms keep alternating follow one."""
-        return rhythm_durations(self.rhythm if self.drill in ('off', 'fist') else 'even', self.settings.swing)
+        follows = self.drill in ('off', 'fist') and not self.pulse
+        return rhythm_durations(self.rhythm if follows else 'even', self.settings.swing)
 
     def rhythm_late(self) -> float:
         """How much each stroke speeds up toward its finish (0 to 1): the waltz, in the drills that follow a rhythm."""
-        if self.drill not in ('off', 'fist'):
+        if self.drill not in ('off', 'fist') or self.pulse:
             return 0.0
         return RHYTHMS[self.rhythm].late * clamp(self.settings.swing / 100, 0.0, 1.0)
 
@@ -1085,12 +1130,12 @@ class ViewState:
         """Parameters for the browser animation loop (fractions, not percentages)."""
         from long_catch.physics import TURN_S, speed_curve  # physics builds on this module, so import it here
 
-        s = self.settings
+        s = self.stroke_settings()
         m = metrics if metrics is not None else self.metrics()
         length = path_length(s.rate)
         catch, slip = self.effective_hold()
-        curve = speed_curve(s, self.faults, self.rhythm_times(), self.surge())
-        drive = drive_seconds(length, 'earlyexit' in self.faults, 'rushing' in self.faults)
+        curve = speed_curve(s, self.faults, self.rhythm_times(), self.surge(), self.pull())
+        drive = drive_seconds(length, 'earlyexit' in self.faults, 'rushing' in self.faults) / self.pull()
         speed = m.distance_per_stroke * s.rate / 60.0
         ride_height, hip_drop = waterline_pose(speed)
         return {
@@ -1147,6 +1192,10 @@ class ViewState:
             'glide': glide_seconds(s.rate, s.glide, drive) * s.rate / 60.0,
             'rideHeight': ride_height,
             'hipDrop': hip_drop,
+            # Tap stroke: the engine holds the glide between strokes and runs each pull `pull` times faster.
+            'pulse': (
+                {'gap': self.pulse_gap, 'pull': self.pulse_pull, 'armRate': PULSE_ARM_RATE} if self.pulse else None
+            ),
         }
 
 

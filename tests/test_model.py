@@ -857,3 +857,25 @@ def test_an_early_waltz_surge_slips_and_a_late_one_buys_a_little_push_for_more_e
     cost = late.metrics().effort / even.effort - 1
     assert cost > gain  # no efficiency gained for the muscle
     assert waltz(0, swing=0).metrics() == even  # no swing, no surge
+
+
+def test_tap_stroke_fast_pull_slips_more_after_a_long_coast():
+    from long_catch.model import ViewState
+
+    def slip(gap, pull):
+        return ViewState(pulse=True, pulse_gap=gap, pulse_pull=pull).effective_hold()[1]
+
+    assert slip(3.0, 1.0) == pytest.approx(ViewState().effective_hold()[1])
+    assert slip(3.0, 2.0) > slip(3.0, 1.5) > slip(3.0, 1.0)
+    assert slip(5.0, 2.0) > slip(1.5, 2.0)
+
+
+def test_tap_stroke_fewer_strokes_and_its_curve_matches_the_estimate():
+    from long_catch.model import ViewState
+    from long_catch.physics import speed_curve
+
+    v = ViewState(pulse=True, pulse_gap=3.0, pulse_pull=1.5)
+    m = v.metrics()
+    assert m.strokes_per_25 < ViewState().metrics().strokes_per_25
+    curve = speed_curve(v.stroke_settings(), v.faults, v.rhythm_times(), v.surge(), v.pull())
+    assert curve.mean == pytest.approx(m.speed, rel=0.02)
