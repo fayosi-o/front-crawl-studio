@@ -1933,9 +1933,10 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     // (twice a stroke) and eases to a new setting instead of snapping; paused, it jumps to the setting.
     const set = P.arch ?? 0, archWant = 10 * D * arch + 0.5 * set * D * (1 + 0.18 * Math.cos(2 * w * (body - ROLL_PEAK)));
     S.arch = S.arch === undefined ? archWant : lerp(S.arch, archWant, scaled > 0 ? settle : 1);
-    const pitchBase = -14 * D * sink - 8 * D * lift - 7 * D * head.hi + 6 * D * head.lo;
+    const pitchBase = -8.4 * D * sink - 8 * D * lift - 7 * D * head.hi + 6 * D * head.lo;
     const pitch = pitchBase - S.arch;
-    const legPitch = -24 * D * sink - 10 * D * lift - 16 * D * head.hi + 5 * D * head.lo - 0.3 * Math.max(0, set - 8) * D;
+    // Sinking legs and a hollow back drop the legs by about 60% of what they once did (the old angle looked too steep).
+    const legPitch = -14.4 * D * sink - 10 * D * lift - 16 * D * head.hi + 5 * D * head.lo - 0.18 * Math.max(0, set - 8) * D;
     // Snaking: the chest yaws with each sweep and the hips swing the other way behind it.
     // A loose core lets each pull bend the trunk: the chest turns toward the pulling arm, the hips the other way.
     const leak = 1 - coreLink(P, F);
@@ -1952,7 +1953,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const heave = 0.003 * noise(1.5 * st, 21);
     // The hips hold their place, so the chest lifts by what the arch adds.
     m.chest.position.z = heave + S.ride.height - 0.025 * head.lo + 0.36 * (Math.sin(pitchBase) - Math.sin(pitch));
-    m.pelvis.position.z = 0.36 * Math.sin(pitchBase) - 0.05 * sink - 0.05 * head.hi + 0.015 * head.lo
+    m.pelvis.position.z = 0.36 * Math.sin(pitchBase) - 0.03 * sink - 0.05 * head.hi + 0.015 * head.lo
       + 0.6 * heave + S.ride.height - S.ride.hips;
     // The head stays steady while the body rolls beneath it (the neck takes up half the roll),
     // then turns with the roll to breathe, one goggle staying in the water. A head lifter turns
