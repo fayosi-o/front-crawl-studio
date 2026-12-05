@@ -2386,7 +2386,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   // of half a turn and a roll of half a turn make a yaw of half a turn, so while the swimmer is a ball on the wall,
   // the ball and the wall swing round together (the lane ropes and floor look the same either way): yaw = pitch =
   // roll = pi is the normal pose again, with the wall now at the feet.
-  const TURN_LEAD = 0.35;  // seconds of the approach the turn starts before the head reaches the wall
+  const TURN_LEAD = 0.6;  // seconds of the approach the turn starts before the head reaches the wall (race.js too)
   const TURN_PLANT = 0.5;  // where the wall's face meets the feet at the plant, in metres ahead of the hips
   const TURN_PUSH = 1.5;  // push-off speed as a share of the swimming speed (the race then takes its own)
   const ease = (u, a, b) => smooth(clamp((u - a) / (b - a), 0, 1));
@@ -2395,9 +2395,10 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   function turnShape(u) {
     // The somersault, the swing round and the half roll overlap, so the body never stops turning in between.
     return {
-      pitch: Math.PI * ease5(u, 0.12, 0.54),
-      yaw: Math.PI * ease5(u, 0.42, 0.72),
-      roll: Math.PI * ease5(u, 0.6, 0.98),
+      // Spread wide so the tumble rolls over steadily instead of whipping through the middle.
+      pitch: Math.PI * ease5(u, 0.08, 0.58),
+      yaw: Math.PI * ease5(u, 0.4, 0.78),
+      roll: Math.PI * ease5(u, 0.56, 0.99),
       tuck: ease(u, 0.1, 0.32) * (1 - ease(u, 0.64, 0.86)),
       chin: ease(u, 0, 0.18) * (1 - ease(u, 0.6, 0.8)),
       still: ease(u, 0, 0.15),
@@ -2502,14 +2503,42 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     if (on) t.was = t.hide.map(c => c.visible);
     t.hide.forEach((c, i) => { c.visible = on ? false : (t.was?.[i] ?? true); });
   }
-  function bendTurnTorso(m, t) {
-    showTurnTorso(t, true);
-    const [p0, p1, p2, p3] = t.p, cq = m.chest.quaternion, pq = m.pelvis.quaternion, h = (TORSO_TOP - TORSO_LOW) / 3;
-    // Evenly spaced control points, so on a straight body the rings sit exactly where the outline was sampled.
+  const TORSO_LEN = TORSO_TOP - TORSO_LOW;
+  // The tube's control points: evenly spaced, so on a straight body the rings sit where the outline was sampled.
+  function torsoPoints(m, t) {
+    const [p0, p1, p2, p3] = t.p, cq = m.chest.quaternion, pq = m.pelvis.quaternion, h = TORSO_LEN / 3;
     p0.set(TORSO_TOP, 0, 0).applyQuaternion(cq).add(m.chest.position);
     p1.set(TORSO_TOP - h, 0, 0).applyQuaternion(cq).add(m.chest.position);
     p3.set(TORSO_LOW + 0.36, 0, 0).applyQuaternion(pq).add(m.pelvis.position);
     p2.set(TORSO_LOW + 0.36 + h, 0, 0).applyQuaternion(pq).add(m.pelvis.position);
+  }
+  function torsoArc(t) {
+    const [p0, p1, p2, p3] = t.p;
+    let len = 0, px = p0.x, py = p0.y, pz = p0.z;
+    for (let k = 1; k <= 16; k++) {
+      const s = k / 16, r = 1 - s, a = r * r * r, b = 3 * r * r * s, c = 3 * r * s * s, d = s * s * s;
+      const x = a * p0.x + b * p1.x + c * p2.x + d * p3.x, y = a * p0.y + b * p1.y + c * p2.y + d * p3.y;
+      const z = a * p0.z + b * p1.z + c * p2.z + d * p3.z;
+      len += Math.hypot(x - px, y - py, z - pz); px = x; py = y; pz = z;
+    }
+    return len;
+  }
+  // A curled back keeps its length: the hips (and the legs with them) draw in toward the chest until the bent
+  // tube is as long as the straight trunk, so the body never stretches through the tuck.
+  function keepTorsoLength(m, t) {
+    for (let i = 0; i < 4; i++) {
+      torsoPoints(m, t);
+      const len = torsoArc(t), extra = len - TORSO_LEN;
+      if (Math.abs(extra) < 0.001) break;
+      const [p0, , , p3] = t.p, chord = p0.distanceTo(p3);
+      t.w.copy(p0).sub(p3).normalize();
+      m.pelvis.position.addScaledVector(t.w, extra * chord / len);
+    }
+  }
+  function bendTurnTorso(m, t) {
+    showTurnTorso(t, true);
+    torsoPoints(m, t);
+    const [p0, p1, p2, p3] = t.p, cq = m.chest.quaternion, pq = m.pelvis.quaternion;
     const pos = t.tube.geometry.attributes.position, arr = pos.array;
     for (let k = 0; k < TORSO_RINGS; k++) {
       const s = k / (TORSO_RINGS - 1), r = 1 - s;
@@ -2555,6 +2584,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     m.chest.position.add(t.a.sub(t.b));
     m.pelvis.rotation.y -= 0.45 * sh.tuck;
     m.pelvis.position.lerp(t.b.set(-0.36, 0, 0).applyQuaternion(m.chest.quaternion).add(m.chest.position), sh.tuck);
+    keepTorsoLength(m, t);
     bendTurnTorso(m, t);
     for (const side of ['R', 'L']) {
       m['leg' + side].rotation.y = lerp(m['leg' + side].rotation.y, lerp(-2.2, -1.2, sh.plant), sh.tuck);

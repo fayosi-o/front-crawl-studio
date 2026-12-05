@@ -160,7 +160,7 @@ window.LongCatchRace = (() => {
 
   // A flip turn at each wall but the last: it starts TURN_LEAD seconds before the touch and ends as the swimmer
   // leaves the wall. Returns its progress (0 to 1) and how far the wall was as it started, or null.
-  const TURN_LEAD = 0.35;
+  const TURN_LEAD = 0.6;  // engine.js TURN_LEAD
   function turnAt(lane, seconds) {
     const {splits, turnS = 0.9} = lane.profile;
     for (let k = 0; k < splits.length - 1; k++) {
