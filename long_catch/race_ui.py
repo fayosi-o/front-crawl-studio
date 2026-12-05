@@ -87,7 +87,7 @@ class RaceMode:
                             width=600,
                             height=550,
                             grid=False,
-                            background_color=PALETTE.background,
+                            background_color=PALETTE.sky,
                             fps=60,
                             camera=ui.scene.perspective_camera(fov=42),
                         )

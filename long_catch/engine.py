@@ -42,7 +42,7 @@ def engine_script() -> str:
             'paddle': PALETTE.paddle,
         },
         'paddleArea': PADDLE_AREA,
-        'background': PALETTE.background,
+        'background': PALETTE.sky,
         'phases': list(PHASE_LABELS.values()),
         'catchStart': CATCH_START,
         'loadDwell': LOAD_DWELL,

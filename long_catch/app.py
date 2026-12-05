@@ -159,7 +159,7 @@ class LongCatchPage:
                         width=900,
                         height=700,
                         grid=False,
-                        background_color=PALETTE.background,
+                        background_color=PALETTE.sky,
                         fps=60,
                         camera=ui.scene.perspective_camera(fov=42),
                     )

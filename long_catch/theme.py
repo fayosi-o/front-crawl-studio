@@ -14,6 +14,7 @@ class Palette:
     """App colours; exposed to CSS as ``--lc-<name>`` and to the engine as hex strings."""
 
     background: str = '#07131a'
+    sky: str = '#12303a'  # the 3D scene's backdrop and far haze: flat deep teal instead of a black void
     panel: str = '#0c1d25'
     card: str = '#112831'
     text: str = '#e7f0ea'
