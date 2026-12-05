@@ -2392,13 +2392,20 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   const ease = (u, a, b) => smooth(clamp((u - a) / (b - a), 0, 1));
   // Smootherstep: no jolt where a rotation starts or ends (zero speed and acceleration at both ends).
   const ease5 = (u, a, b) => { const x = clamp((u - a) / (b - a), 0, 1); return x * x * x * (x * (6 * x - 15) + 10); };
+  // A rotation that eases in, turns at a steady rate, then eases out: its fastest is a third above the average
+  // (smootherstep's is nearly double), so the tumble rolls over evenly, like the stroke, instead of whipping through.
+  const cruise = (u, a, b, f = 0.3) => {
+    const x = clamp((u - a) / (b - a), 0, 1), v = 1 / (1 - f);
+    const ramp = y => { const s = y / f; return v * f * s * s * s * (1 - 0.5 * s); };
+    return x < f ? ramp(x) : x > 1 - f ? 1 - ramp(1 - x) : v * (f / 2 + x - f);
+  };
   function turnShape(u) {
     // The somersault, the swing round and the half roll overlap, so the body never stops turning in between.
     return {
       // Spread wide so the tumble rolls over steadily instead of whipping through the middle.
-      pitch: Math.PI * ease5(u, 0.08, 0.58),
-      yaw: Math.PI * ease5(u, 0.4, 0.78),
-      roll: Math.PI * ease5(u, 0.56, 0.99),
+      pitch: Math.PI * cruise(u, 0.04, 0.5),
+      yaw: Math.PI * cruise(u, 0.3, 0.99),
+      roll: Math.PI * cruise(u, 0.36, 0.99),
       tuck: ease(u, 0.1, 0.32) * (1 - ease(u, 0.64, 0.86)),
       chin: ease(u, 0, 0.18) * (1 - ease(u, 0.6, 0.8)),
       still: ease(u, 0, 0.15),

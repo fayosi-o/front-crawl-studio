@@ -1027,7 +1027,7 @@ class ViewState:
     anchor: bool = False
     anchor_keep: bool = False  # leave each stroke's pin in the water as the body swims past
     catch_focus: bool = False
-    turns: bool = False  # a pool wall every 25 m and a flip turn at each
+    turns: bool = True  # a pool wall every 25 m and a flip turn at each (on by default)
     drill: DrillName = 'off'
     rhythm: RhythmName = 'even'
     pulse: bool = False  # tap stroke: one stroke on demand every pulse_gap seconds, pulled pulse_pull times faster
