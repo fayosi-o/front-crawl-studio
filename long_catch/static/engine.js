@@ -1029,6 +1029,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       pr.prev.copy(pr.pos);
       const wasKnown = pr.known;
       pr.known = true;
+      pr.load = 0;  // how hard this surface loads the water now; drives its glow
       if (!emitting || !wasKnown || pr.pos.z > -0.03) continue;
       // Load follows the limb's push relative to the body: a hand that holds the water stays nearly
       // still in it while the body moves past, so the push it makes is what loads the water.
@@ -1043,6 +1044,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       const q = Math.max(0, pr.vel.dot(pr.n));
       // A slipping hand moves fast but builds little pressure: the water slides off it instead.
       const hold = pr.hand ? 1 - 0.9 * (m.slip ? m.slip[pr.joint.slice(-1)] : slipness) : 1;
+      pr.load = probeGain(pr, P) * hold * q;
       const rate = Math.min(320, 90 * probeGain(pr, P) * hold * q * q);
       for (let i = spawnCount(rate * dt); i > 0; i--) {
         const push = 0.55 * q * rand(0.6, 1.1);
@@ -1096,7 +1098,7 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     const [hr, hg, hb] = PRESSURE.hot, [cr, cg, cb] = PRESSURE.cool, list = sys.list;
     for (let i = 0; i < list.length; i++) {
       const q = list[i], age = q[6] / q[7], cool = smooth(clamp(age * 1.6, 0, 1));
-      const alpha = 0.5 * (q[8] ?? 1) * Math.min(1, q[6] / 0.06) * (1 - age) ** 1.4;
+      const alpha = 0.65 * (q[8] ?? 1) * Math.min(1, q[6] / 0.06) * (1 - age) ** 1.4;
       sys.pos[3 * i] = q[0]; sys.pos[3 * i + 1] = q[1]; sys.pos[3 * i + 2] = q[2];
       sys.col[4 * i] = lerp(hr, cr, cool); sys.col[4 * i + 1] = lerp(hg, cg, cool); sys.col[4 * i + 2] = lerp(hb, cb, cool);
       sys.col[4 * i + 3] = alpha;
@@ -1147,6 +1149,16 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       })),
     };
     m.fx.pressure.points.material.blending = THREE.AdditiveBlending;
+    m.fx.pressure.points.material.toneMapped = false;  // keep the warm-to-cool colours; ACES rolls stacked glow to white
+    // A glow on each palm, forearm and instep, sized and warmed by how hard it loads the water right now.
+    for (const pr of m.fx.probes) {
+      pr.glow = 0;
+      pr.sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: S.puff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      }));
+      pr.sprite.renderOrder = 5; pr.sprite.visible = false;
+      group.add(pr.sprite);
+    }
     return m.fx;
   }
 
@@ -1311,6 +1323,24 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     drawParticles(fx.bubbles, 0.7);
     drawParticles(fx.spray, 0.9);
     drawPressure(fx.pressure);
+    drawPressureGlow(fx, P, dt);
+  }
+
+  function drawPressureGlow(fx, P, dt) {
+    const [hr, hg, hb] = PRESSURE.hot, [cr, cg, cb] = PRESSURE.cool;
+    for (const pr of fx.probes) {
+      if (!pr.sprite) continue;
+      const target = P.pressure && pr.known ? clamp((pr.load || 0) / 1.4, 0, 1) : 0;
+      pr.glow = lerp(pr.glow, target, Math.min(1, dt * (target > pr.glow ? 14 : 5)));  // quick to build, slower to fade
+      const g = pr.glow;
+      pr.sprite.visible = g > 0.03;
+      if (!pr.sprite.visible) continue;
+      pr.sprite.position.copy(pr.pos).addScaledVector(pr.n, 0.04);
+      pr.sprite.scale.setScalar((0.1 + 0.3 * g) * (pr.hand && pr.joint.startsWith('wr') ? 1 : 0.7));
+      const w = smooth(g);
+      pr.sprite.material.color.setRGB(lerp(cr, hr, w), lerp(cg, hg, w), lerp(cb, hb, w));
+      pr.sprite.material.opacity = 0.25 + 0.65 * g;
+    }
   }
 
   // ---- split view -------------------------------------------------------------
@@ -2038,12 +2068,18 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
   // a slipping hand slides back off it and the line stretches (teal to red).
   const ANCHOR_SLIP = 0.3;  // metres of slide at which the pin reads fully slipped
   function makeAnchor() {
-    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshBasicMaterial({transparent: true}));
-    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({transparent: true}));
-    for (const obj of [pin, line]) { obj.frustumCulled = false; obj.renderOrder = 6; obj.visible = false; }
-    S.el.scene.add(pin, line);
-    return {pin, line, at: new THREE.Vector3(), tip: new THREE.Vector3(), planted: false};
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), new THREE.MeshBasicMaterial({transparent: true}));
+    // The tether is a thin tube, not a GL line: lines draw one pixel wide whatever the screen.
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 1, 8, 1, true),
+      new THREE.MeshBasicMaterial({transparent: true}));
+    // A ring that spreads from the pin when the hand plants: the moment the catch grips the water.
+    const pulse = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32), new THREE.MeshBasicMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    pulse.onBeforeRender = (renderer, scene, camera) => pulse.quaternion.copy(camera.quaternion);
+    for (const obj of [pin, line, pulse]) { obj.frustumCulled = false; obj.renderOrder = 6; obj.visible = false; }
+    S.el.scene.add(pin, line, pulse);
+    return {pin, line, pulse, pulseAge: -1, at: new THREE.Vector3(), tip: new THREE.Vector3(), planted: false};
   }
   const KEEP_PINS = 10, KEEP_SECONDS = 7;
   function leavePin(an) {
@@ -2086,10 +2122,10 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
         an.slideCm = -1; an.lastSlide = undefined;
         // Keep anchor pins: the pin stays behind in the water, frozen at its colour, and fades as it drifts away.
         if (an.planted && P.anchor && P.anchorKeep) leavePin(an);
-        an.planted = false; an.pin.visible = an.line.visible = false; continue;
+        an.planted = false; an.pin.visible = an.line.visible = an.pulse.visible = false; an.pulseAge = -1; continue;
       }
       m['wr' + s].localToWorld(an.tip.set(0.13, 0, 0));
-      if (!an.planted && a0.load > 0.08) { an.at.copy(an.tip); an.planted = true; }
+      if (!an.planted && a0.load > 0.08) { an.at.copy(an.tip); an.planted = true; an.pulseAge = 0; }
       if (!an.planted) continue;
       if (dt > 0) an.at.x -= (S.flow ?? P.speed) * dt;
       const slideM = Math.max(0, an.at.x - an.tip.x);
@@ -2103,11 +2139,24 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
       an.line.material.color.setRGB(r, g, b);
       an.pin.material.opacity = 0.95;
       an.line.material.opacity = 0.8;
-      const pos = an.line.geometry.attributes.position;
-      pos.setXYZ(0, an.at.x, an.at.y, an.at.z);
-      pos.setXYZ(1, an.tip.x, an.tip.y, an.tip.z);
-      pos.needsUpdate = true;
-      an.pin.visible = an.line.visible = true;
+      const span = (S.anchorSpan ||= new THREE.Vector3()).subVectors(an.tip, an.at), len = span.length();
+      an.line.visible = len > 0.005;
+      if (an.line.visible) {
+        an.line.position.copy(an.at).addScaledVector(span, 0.5);
+        an.line.quaternion.setFromUnitVectors(S.upY ||= new THREE.Vector3(0, 1, 0), span.divideScalar(len));
+        // Thicker as it stretches, so a slipping hand's tether reads at a glance.
+        an.line.scale.set(1 + 1.5 * slide, len, 1 + 1.5 * slide);
+      }
+      if (an.pulseAge >= 0 && dt > 0) an.pulseAge += dt;
+      const pu = an.pulseAge / 0.5;
+      an.pulse.visible = an.pulseAge >= 0 && pu < 1;
+      if (an.pulse.visible) {
+        an.pulse.position.copy(an.at);
+        an.pulse.scale.setScalar(0.05 + 0.2 * smooth(pu));
+        an.pulse.material.color.setRGB(r, g, b);
+        an.pulse.material.opacity = 0.9 * (1 - pu);
+      }
+      an.pin.visible = true;
       an.slide = slide;
       an.slideCm = Math.max(0, an.at.x - an.tip.x) * 100;
     }
