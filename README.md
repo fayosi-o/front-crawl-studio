@@ -79,6 +79,10 @@ cloud services or downloaded models.
   turn and drift the body, while buoyancy and kicks gently adjust its balance.
   Submerged downbeats add modest thrust; wide, knee-bent kicks add resistance.
   These reactions do not change pace estimates or race results.
+- **Pool and flip turns:** a deep-teal backdrop, a little lighter overhead and
+  darker down into the pool, and the far end fades into a matching haze. **Flip
+  turns** are on by default: the studio swimmer meets a wall every 25 m, tucks,
+  somersaults at an even pace and pushes off on the back into a streamline.
 - **Race:** solo or two-swimmer comparisons over 25, 50 or 100 m, with distance
   tracks, finish times and a winning margin.
 
@@ -412,6 +416,9 @@ checks in `tests/browser_*.js`:
 ```bash
 node tools/browser_checks.js   # needs Node, Playwright and Chromium; pass a URL for another port
 ```
+
+To refresh the pictures in `docs/screenshots` after a visual change, run
+`node tools/readme_screenshots.js` against the same server (name shots to redo only those).
 
 Water animation caches wave shapes, bounds ripple calculations and skips
 unchanged paused frames without reducing surface detail.

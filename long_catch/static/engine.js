@@ -770,6 +770,31 @@ window.createLongCatchEngine = function ({root = '.lc-studio', externalClock = f
     group.add(new THREE.AmbientLight(0xffffff, 0.6), sky, key, rim);
     // A faint haze in the background colour: the far lane rope and the end of the pool fade into the dark.
     S.el.scene.fog = new THREE.FogExp2(CONFIG.background, 0.06);
+    addSkyDome(S.el.scene);
+  }
+
+  // The backdrop: a big dome round the pool, shaded by direction. It matches the haze at the waterline, lifts a
+  // little toward the top and darkens down into the pool. The steps are small and dithered, so it never bands.
+  const SKY_TOP = 0x23525e, SKY_DEEP = 0x081b21;
+  function addSkyDome(scene) {
+    if (scene.children.some(o => o.name === 'lc-sky')) return;
+    const geo = new THREE.SphereGeometry(60, 48, 32), pos = geo.attributes.position, colours = [];
+    const mid = new THREE.Color(CONFIG.background), top = new THREE.Color(SKY_TOP), deep = new THREE.Color(SKY_DEEP);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getY(i) / 60;  // the sphere is built y-up; turned to z-up below
+      if (z >= 0) c.copy(mid).lerp(top, Math.pow(z, 0.6));
+      else c.copy(mid).lerp(deep, smooth(Math.min(1, -z / 0.7)));
+      colours.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, dithering: true });
+    const dome = new THREE.Mesh(geo, mat);
+    dome.name = 'lc-sky';
+    dome.rotation.x = Math.PI / 2;
+    dome.renderOrder = -10;
+    dome.frustumCulled = false;
+    scene.add(dome);
   }
 
   // NiceGUI makes every scene mesh transparent, even at full opacity. That sends all of them through the sorted,
